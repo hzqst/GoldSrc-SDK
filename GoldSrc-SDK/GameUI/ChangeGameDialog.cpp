@@ -14,15 +14,19 @@
 #include "ListPanel.h"
 #include "wrect.h"
 #include "cl_dll.h"
+#include "filesystem.h"
 #include "vgui/KeyValues.h"
+#include "vgui_controls/Controls.h"
+#include "../external/steamworks/isteamapps.h"
 
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-#ifdef _WIN32
-#define WIN32_LEAN_AND_MEAN
-#include <windows.h>
+#ifndef _WIN32
+#include <strings.h>
+#define stricmp strcasecmp
 #endif
 
 CChangeGameDialog::CChangeGameDialog( vgui2::Panel* parent ) : Frame( parent, "ChangeGameDialog", true, false )
@@ -51,83 +55,119 @@ CChangeGameDialog::~CChangeGameDialog()
 {
 }
 
+// Game directories are searched in the base directory, which the engine adds as "BASE"
+#define CHANGE_GAME_SEARCH_PATH_ID "BASE"
+// Room for a directory name of the base directory and the liblist.gam inside it
+#define CHANGE_GAME_MAX_PATH 512
+
+static bool IsGameDirOverlaySuffix( const char* suffix )
+{
+	static const char* const suffixes[] = {
+		"hd", "addon", "lv", "downloads",
+		"english", "french", "german", "italian", "spanish", "russian",
+		"korean", "schinese", "tchinese", "japanese", "thai", "portuguese", "polish",
+	};
+	for ( const char* knownSuffix : suffixes )
+	{
+		if ( !stricmp( suffix, knownSuffix ) )
+			return true;
+	}
+
+	const char* language = SteamApps() ? SteamApps()->GetCurrentGameLanguage() : NULL;
+	return language && !stricmp( suffix, language );
+}
+
+//-----------------------------------------------------------------------------
+// Purpose: Returns whether dirName is <mod>_<suffix> for a mod in the same
+//			directory, such as <mod>_hd, <mod>_addon, <mod>_lv, <mod>_downloads
+//			or <mod>_<language>. The engine mounts these over <mod> as extra
+//			search paths; they are not games of their own even when they carry
+//			a liblist.gam
+//-----------------------------------------------------------------------------
+static bool IsGameDirOverlay( const char* dirName )
+{
+	const char* separator = strrchr( dirName, '_' );
+	if ( !separator || separator == dirName || !IsGameDirOverlaySuffix( separator + 1 ) )
+		return false;
+
+	char szBaseLiblist[CHANGE_GAME_MAX_PATH];
+	if ( !UTIL_FormatString( szBaseLiblist, sizeof( szBaseLiblist ), "%.*s/liblist.gam", (int)( separator - dirName ), dirName ) )
+		return false;
+
+	FileHandle_t file = vgui2::filesystem()->Open( szBaseLiblist, "rb", CHANGE_GAME_SEARCH_PATH_ID );
+	if ( !file )
+		return false;
+
+	vgui2::filesystem()->Close( file );
+	return true;
+}
+
 //-----------------------------------------------------------------------------
 // Purpose: Fills the mod list
 //-----------------------------------------------------------------------------
 void CChangeGameDialog::LoadModList()
 {
-#ifdef _WIN32
 	// look for third party games
-	char szSearchPath[_MAX_PATH + 5];
-	strcpy( szSearchPath, "*.*" );
+	FileFindHandle_t handle;
+	const char* name = vgui2::filesystem()->FindFirst( "*", &handle, CHANGE_GAME_SEARCH_PATH_ID );
+	if ( !name )
+		return;
 
-	// use local filesystem since it has to look outside path system, and will never be used under steam
-	WIN32_FIND_DATA wfd;
-	memset( &wfd, 0, sizeof( WIN32_FIND_DATA ) );
-
-	HANDLE hResult = FindFirstFile( szSearchPath, &wfd );
-	if ( hResult != INVALID_HANDLE_VALUE )
+	while ( name )
 	{
-		do
+		// The directory name goes into _setgamedir unquoted, so names that could add commands are not listed
+		if ( name[0] != '.' && vgui2::filesystem()->FindIsDirectory( handle ) &&
+			UTIL_IsUnquotedCommandArgument( name ) && !IsGameDirOverlay( name ) )
 		{
-			// The directory name goes into _setgamedir unquoted, so names that could add commands are not listed
-			if ( ( wfd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY ) && strnicmp( wfd.cFileName, ".", 1 ) &&
-				UTIL_IsUnquotedCommandArgument( wfd.cFileName ) )
-			{
-				// Check for dlls\*.dll
-				char szDllDirectory[MAX_PATH + 16];
-				sprintf( szDllDirectory, "%s\\liblist.gam", wfd.cFileName );
-
-				FILE* f = fopen( szDllDirectory, "rb" );
-				if ( f )
-				{
-					if ( fseek( f, 0, SEEK_END ) != 0 )
-					{
-						fclose( f );
-						continue;
-					}
-					long fileSize = ftell( f );
-					if ( fileSize < 0 || fseek( f, 0, SEEK_SET ) != 0 )
-					{
-						fclose( f );
-						continue;
-					}
-					unsigned int size = (unsigned int)fileSize;
-
-					char* buf = (char*)malloc( size + 1 );
-					if ( !buf )
-					{
-						fclose( f );
-						continue;
-					}
-					if ( fread( buf, 1, size, f ) == size )
-					{
-						buf[size] = 0;
-
-						CModInfo modInfo;
-						modInfo.LoadGameInfoFromBuffer( buf, size );
-
-						if ( stricmp( modInfo.GetGameDescription(), ModInfo()->GetGameDescription() ) )
-						{
-							// Add the game directory.
-							strlwr( wfd.cFileName );
-							KeyValues* itemData = new KeyValues( "Mod" );
-							itemData->SetString( "ModName", modInfo.GetGameDescription() );
-							itemData->SetString( "ModDir", wfd.cFileName );
-							m_pModList->AddItem( itemData, 0, false, false );
-							itemData->deleteThis();
-						}
-					}
-
-					free( buf );
-					fclose( f );
-				}
-			}
-		} while ( FindNextFile( hResult, &wfd ) );
-
-		FindClose( hResult );
+			AddMod( name );
+		}
+		name = vgui2::filesystem()->FindNext( handle );
 	}
+	vgui2::filesystem()->FindClose( handle );
+}
+
+//-----------------------------------------------------------------------------
+// Purpose: Adds the game in dirName when its liblist.gam names a game other
+//			than the running one
+//-----------------------------------------------------------------------------
+void CChangeGameDialog::AddMod( const char* dirName )
+{
+	char szLiblist[CHANGE_GAME_MAX_PATH];
+	if ( !UTIL_FormatString( szLiblist, sizeof( szLiblist ), "%s/liblist.gam", dirName ) )
+		return;
+
+	FileHandle_t file = vgui2::filesystem()->Open( szLiblist, "rb", CHANGE_GAME_SEARCH_PATH_ID );
+	if ( !file )
+		return;
+
+	unsigned int size = vgui2::filesystem()->Size( file );
+	char* buf = size < INT_MAX ? (char*)malloc( size + 1 ) : NULL;
+	if ( buf && vgui2::filesystem()->Read( buf, (int)size, file ) == (int)size )
+	{
+		buf[size] = 0;
+
+		CModInfo modInfo;
+		modInfo.LoadGameInfoFromBuffer( buf, size );
+
+		if ( stricmp( modInfo.GetGameDescription(), ModInfo()->GetGameDescription() ) )
+		{
+			// Add the game directory.
+			char szModDir[CHANGE_GAME_MAX_PATH];
+			UTIL_CopyString( szModDir, sizeof( szModDir ), dirName );
+#ifdef _WIN32
+			// Directory names are case-insensitive only on Windows
+			strlwr( szModDir );
 #endif
+			KeyValues* itemData = new KeyValues( "Mod" );
+			itemData->SetString( "ModName", modInfo.GetGameDescription() );
+			itemData->SetString( "ModDir", szModDir );
+			m_pModList->AddItem( itemData, 0, false, false );
+			itemData->deleteThis();
+		}
+	}
+
+	free( buf );
+	vgui2::filesystem()->Close( file );
 }
 
 //-----------------------------------------------------------------------------
