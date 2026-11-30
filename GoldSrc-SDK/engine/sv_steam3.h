@@ -111,39 +111,11 @@ public:
 	void OnGameRichPresenceJoinRequested( GameRichPresenceJoinRequested_t* result );
 
 private:
-	CCallback<CSteam3Client, ClientGameServerDeny_t, false> m_CallbackClientGameServerDeny;
-	CCallback<CSteam3Client, GameServerChangeRequested_t, false> m_CallbackGameServerChangeRequested;
-	CCallback<CSteam3Client, GameOverlayActivated_t, false> m_CallbackGameOverlayActivated;
-
-	struct CCallbackInternal_OnNewUrlLaunchParameters : private CCallbackImpl<sizeof( NewUrlLaunchParameters_t )>
-	{
-		CCallbackInternal_OnNewUrlLaunchParameters()
-		{
-			SteamAPI_RegisterCallback( this, NewUrlLaunchParameters_t::k_iCallback );
-		}
-
-		~CCallbackInternal_OnNewUrlLaunchParameters() override;
-
-	private:
-		void Run( void* pvParam ) override;
-	};
-
-	struct CCallbackInternal_OnGameRichPresenceJoinRequested
-		: private CCallbackImpl<sizeof( GameRichPresenceJoinRequested_t )>
-	{
-		CCallbackInternal_OnGameRichPresenceJoinRequested()
-		{
-			SteamAPI_RegisterCallback( this, GameRichPresenceJoinRequested_t::k_iCallback );
-		}
-
-		~CCallbackInternal_OnGameRichPresenceJoinRequested() override;
-
-	private:
-		void Run( void* pvParam ) override;
-	};
-
-	CCallbackInternal_OnNewUrlLaunchParameters m_steamcallback_OnNewUrlLaunchParameters;
-	CCallbackInternal_OnGameRichPresenceJoinRequested m_steamcallback_OnGameRichPresenceJoinRequested;
+	CCallbackManual<CSteam3Client, ClientGameServerDeny_t> m_CallbackClientGameServerDeny;
+	CCallbackManual<CSteam3Client, GameServerChangeRequested_t> m_CallbackGameServerChangeRequested;
+	CCallbackManual<CSteam3Client, GameOverlayActivated_t> m_CallbackGameOverlayActivated;
+	CCallbackManual<CSteam3Client, NewUrlLaunchParameters_t> m_CallbackNewUrlLaunchParameters;
+	CCallbackManual<CSteam3Client, GameRichPresenceJoinRequested_t> m_CallbackGameRichPresenceJoinRequested;
 };
 
 CSteam3Server*	Steam3Server();

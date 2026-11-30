@@ -150,6 +150,7 @@ foreach(name IN ITEMS
 		spectator_command_menu
 		spr_load_name
 		static_analysis
+		steam_restart
 		stream_sound
 		studio_bounds_bone_anim
 		studio_bounds_seqgroup
