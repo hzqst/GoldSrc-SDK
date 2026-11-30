@@ -1,4 +1,5 @@
 #include "pm_defs.h"
+#include "pmove_overflow.h"
 #include "common.h"
 #include "conprint.h"
 #include "info.h"
@@ -14,6 +15,23 @@ vec3_t player_mins[MAX_PLAYER_HULLS] = { { -16, -16, -36 }, { -16, -16, -18 }, {
 vec3_t player_maxs[MAX_PLAYER_HULLS] = { { 16, 16, 36 }, { 16, 16, 18 }, { 0, 0, 0 }, { 32, 32, 32 } };
 
 void CL_Particle( float* origin, int color, float life, int zpos, int zvel );
+
+void PMoveOverflow::Report( const char* source )
+{
+	if ( !physentHits && !visentDrops && !moveentDrops )
+		return;
+
+	const double now = Sys_FloatTime();
+	if ( now < m_nextReportTime )
+		return;
+
+	constexpr double reportInterval = 1.0;
+	Con_Printf( "%s: PMove lists full: %llu physent limit hits (%d max), %llu visents dropped (%d max), "
+		"%llu moveents dropped (%d max)\n",
+		source, physentHits, MAX_PHYSENTS, visentDrops, MAX_PHYSENTS, moveentDrops, MAX_MOVEENTS );
+	physentHits = visentDrops = moveentDrops = 0;
+	m_nextReportTime = now + reportInterval;
+}
 
 void PM_Init( playermove_t* ppmove )
 {
