@@ -9,6 +9,8 @@
 
 #include "PropertyPage.h"
 
+#include <stddef.h>
+
 class CDescription;
 class CPanelListPanel;
 class mpcontrol_t;
@@ -24,7 +26,7 @@ public:
 
 	int GetMaxPlayers();
 	const char* GetPassword();
-	const char* GetHostName();
+	bool GetHostName( char* hostName, size_t hostNameCapacity );
 
 protected:
 	void OnApplyChanges() override;

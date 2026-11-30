@@ -266,7 +266,7 @@ int TeamFortressViewport::MsgFunc_ServerName( const char*, int size, void* buffe
 	ViewportMessageReader reader( buffer, size );
 	const char* name = reader.ReadString();
 	if ( reader.IsValid() )
-		CopyViewportText( m_szServerName, name );
+		CopyServerName( m_szServerName, sizeof( m_szServerName ), name );
 	return 1;
 }
 

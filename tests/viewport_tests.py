@@ -22,6 +22,7 @@ STUBS = r'''
 #include "cl_dll/IVGuiClientDll.h"
 #include "game_controls/viewport_message_reader.h"
 #include "game_controls/viewport_player_info.h"
+#include "ServerName.h"
 #include "const.h"
 #include "Sequence.h"
 #ifndef _WIN32
@@ -102,7 +103,7 @@ struct TeamFortressViewport {
  int m_iAllowSpectators=0, m_iBuildState=0, m_iIsSettingDetpack=0;
  int m_iValidClasses[TeamSlotCount] = {};
  char* m_sTeamNames[TeamSlotCount] = {};
- char m_sMapName[64] = {}, m_szServerName[32] = {}, m_szMOTD[1536] = {};
+ char m_sMapName[64] = {}, m_szServerName[SERVER_NAME_CAPACITY] = {}, m_szMOTD[1536] = {};
  float m_flScoreBoardLastUpdated=0;
  CBackGroundPanel* m_pBackGround=nullptr;
  CClientScoreBoardDialog *m_pPrivateClientScoreBoard=nullptr, *m_pClientScoreBoard=nullptr;
@@ -158,6 +159,17 @@ int main() {
   view.MsgFunc_TeamInfo("",int(team.size()-1),team.data()); assert(teamWrites==0);
   view.MsgFunc_TeamInfo("",int(team.size()),team.data()); assert(teamWrites==1 && std::strlen(players[2].teamname)==sizeof(players[2].teamname)-1);
   assert(!players[1].teamname[0] && !players[3].teamname[0]);
+  std::vector<unsigned char> serverName;
+  const std::string prefix(SERVER_NAME_CAPACITY - 2, 'n');
+  AppendString(serverName, prefix + "\xe4\xb8\xad");
+  view.MsgFunc_ServerName("", int(serverName.size() - 1), serverName.data());
+  assert(!view.m_szServerName[0]);
+  view.MsgFunc_ServerName("", int(serverName.size()), serverName.data());
+  assert(prefix == view.m_szServerName);
+  serverName.clear();
+  AppendString(serverName, "\xe4\xb8\xad");
+  view.MsgFunc_ServerName("", int(serverName.size()), serverName.data());
+  assert(!std::strcmp("\xe4\xb8\xad", view.m_szServerName));
   std::vector<unsigned char> names={3}; for (const char* name : {"one","two","three"}) AppendString(names,name);
   for (int length=0;length<int(names.size());++length) view.MsgFunc_TeamNames("",length,names.data()); assert(view.m_iNumTeams==0);
   view.MsgFunc_TeamNames("",int(names.size()),names.data()); assert(view.m_iNumTeams==3 && !std::strcmp("one",view.m_sTeamNames[0]));
