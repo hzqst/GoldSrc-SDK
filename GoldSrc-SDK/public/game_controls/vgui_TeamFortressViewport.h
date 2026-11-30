@@ -13,6 +13,7 @@
 #include "utlvector.h"
 #include "Frame.h"
 #include "vguitextwindow.h"
+#include "ServerName.h"
 
 #define MENU_TEAM			2
 #define MENU_CLASS			3
@@ -186,7 +187,7 @@ protected:
 	CSpectatorGUI*				m_pPrivateSpectatorGUI;
 	CClientScoreBoardDialog*		m_pPrivateClientScoreBoard;
 	CUtlQueue<int>				m_PendingDialogs; // a queue of menus to display, the top of the stack is the 
-	char						m_szServerName[32];
+	char						m_szServerName[SERVER_NAME_CAPACITY];
 	char						m_szMOTD[1536];
 	int							m_iNumTeams; // the number of teams in the game
 	int							m_iGotAllMOTD;

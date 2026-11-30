@@ -754,9 +754,7 @@ void TeamFortressViewport::DisplayVGUIMenu( int menu )
 		break;
 	}
 	case MENU_INTRO:
-		strncpy( title, m_szServerName[0] ? m_szServerName : "Half-Life", sizeof( title ) );
-		title[sizeof( title ) - 1] = 0;
-		m_pMOTD->Activate( title, m_szMOTD );
+		m_pMOTD->Activate( m_szServerName[0] ? m_szServerName : "Half-Life", m_szMOTD );
 		break;
 	case MENU_SPECHELP:
 		m_pSpectatorGUI->SetVisible( false );

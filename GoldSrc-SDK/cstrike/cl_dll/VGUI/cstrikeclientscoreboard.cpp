@@ -551,19 +551,8 @@ void CCSClientScoreBoardDialog::UpdatePlayerAvatar( int playerIndex, KeyValues* 
 
 void CCSClientScoreBoardDialog::Update( const char* servername, bool teamplay, bool spectator )
 {
-	int cornerSize = 10;
-	if ( IEngineStudio.IsHardware() == 1 )
-	{
-		char adjustedServerName[33];
-		_snprintf( adjustedServerName, sizeof( adjustedServerName ), " %s", servername );
-		adjustedServerName[sizeof( adjustedServerName ) - 1] = 0;
-		CClientScoreBoardDialog::Update( adjustedServerName, teamplay, spectator );
-	}
-	else
-	{
-		cornerSize = 0;
-		CClientScoreBoardDialog::Update( servername, teamplay, spectator );
-	}
+	const int cornerSize = IEngineStudio.IsHardware() == 1 ? 10 : 0;
+	CClientScoreBoardDialog::Update( servername, teamplay, spectator );
 	bool hardware = IEngineStudio.IsHardware && IEngineStudio.IsHardware() != 0;
 	m_pTopLeftPanel->SetVisible( hardware );
 	m_pTopRightPanel->SetVisible( hardware );
@@ -701,6 +690,12 @@ void CCSClientScoreBoardDialog::PaintBackground()
 void CCSClientScoreBoardDialog::ApplySchemeSettings( vgui2::IScheme* scheme )
 {
 	CClientScoreBoardDialog::ApplySchemeSettings( scheme );
+	if ( IEngineStudio.IsHardware && IEngineStudio.IsHardware() == 1 )
+	{
+		vgui2::Label* serverName = dynamic_cast<vgui2::Label*>( FindChildByName( "ServerName", false ) );
+		if ( serverName )
+			serverName->SetTextInset( vgui2::surface()->GetCharacterWidth( serverName->GetFont(), L' ' ), 0 );
+	}
 	m_careerBgColor = GetSchemeColor( "BuddyListBgColor", GetBgColor(), scheme );
 	m_borderColor = scheme->GetColor( "BorderBright", Color( 0, 0, 0, 0 ) );
 	m_pPlayerList->SetBgColor( Color( 0, 0, 0, 0 ) );

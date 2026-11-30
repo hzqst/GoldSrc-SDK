@@ -8,6 +8,7 @@
 #include "CreateMultiplayerGameDialog.h"
 #include "CreateMultiplayerGameServerPage.h"
 #include "CreateMultiplayerGameGameplayPage.h"
+#include "ServerName.h"
 #include "CreateMultiplayerGameBotPage.h"
 #include "GameUI_Interface.h"
 #include "ModInfo.h"
@@ -236,13 +237,12 @@ bool CCreateMultiplayerGameDialog::StartServer()
 		m_pGameplayPage = new CCreateMultiplayerGameGameplayPage( this, "GameplayPage" );
 
 	char szMapName[64];
-	char szHostName[64];
+	char szHostName[SERVER_NAME_CAPACITY];
 	char szPassword[64];
 	char szMapCommand[1024];
-	// The map goes into the command unquoted, the hostname and password quoted;
-	// GetHostName and GetPassword share one buffer, so copy each before the next call
+	// The map goes into the command unquoted, the hostname and password quoted.
 	bool valid = CopyServerSetting( szMapName, sizeof( szMapName ), m_pServerPage->GetMapName(), false ) &&
-		CopyServerSetting( szHostName, sizeof( szHostName ), m_pGameplayPage->GetHostName(), true ) &&
+		m_pGameplayPage->GetHostName( szHostName, sizeof( szHostName ) ) && UTIL_IsQuotedCommandArgument( szHostName ) &&
 		CopyServerSetting( szPassword, sizeof( szPassword ), m_pGameplayPage->GetPassword(), true );
 
 	bool steamNetworking = m_pServerPage->GetSteamNetworkingEnabled();

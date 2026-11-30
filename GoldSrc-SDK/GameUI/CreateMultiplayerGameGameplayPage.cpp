@@ -8,6 +8,8 @@
 #include "CreateMultiplayerGameGameplayPage.h"
 #include "PanelListPanel.h"
 #include "ScriptObject.h"
+#include "ServerName.h"
+#include "StringUtils.h"
 
 #include "CheckButton.h"
 #include "ComboBox.h"
@@ -23,6 +25,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <vector>
 #include <wchar.h>
 
 #ifndef _WIN32
@@ -89,9 +92,27 @@ const char* CCreateMultiplayerGameGameplayPage::GetPassword()
 	return GetValue( "sv_password", "" );
 }
 
-const char* CCreateMultiplayerGameGameplayPage::GetHostName()
+bool CCreateMultiplayerGameGameplayPage::GetHostName( char* hostName, size_t hostNameCapacity )
 {
-	return GetValue( "hostname", "Half-Life" );
+	if ( !hostName || !hostNameCapacity || hostNameCapacity > INT_MAX )
+		return false;
+
+	for ( mpcontrol_t* item = m_pList; item; item = item->next )
+	{
+		if ( item->type != O_STRING || !item->pControl || stricmp( item->GetName(), "hostname" ) )
+			continue;
+
+		auto* entry = static_cast<vgui2::TextEntry*>( item->pControl );
+		const int textLength = entry->GetTextLength();
+		if ( textLength >= static_cast<int>( hostNameCapacity ) )
+			return false;
+
+		std::vector<wchar_t> text( textLength + 1 );
+		entry->GetText( text.data(), textLength + 1 );
+		return vgui2::localize()->ConvertUnicodeToANSI( text.data(), hostName, static_cast<int>( hostNameCapacity ) ) > 0;
+	}
+
+	return UTIL_CopyString( hostName, hostNameCapacity, "Half-Life" );
 }
 
 void CCreateMultiplayerGameGameplayPage::GatherCurrentValues()
@@ -198,21 +219,13 @@ void CCreateMultiplayerGameGameplayPage::LoadGameOptionsList()
 
 	CScriptObject* object = m_pDescription->pObjList;
 	vgui2::Panel* parent = m_pOptionsList;
-	char hostName[256];
+	char hostName[SERVER_NAME_CAPACITY];
 	const char* personaName = SteamFriends() ? SteamFriends()->GetPersonaName() : NULL;
 	if ( !personaName || !personaName[0] )
 		personaName = "Someone";
 	const char suffix[] = "'s Server";
-	const size_t maxNameBytes = sizeof( hostName ) - sizeof( suffix );
-	size_t nameBytes = strlen( personaName );
-	if ( nameBytes > maxNameBytes )
-	{
-		nameBytes = maxNameBytes;
-		// Do not split a UTF-8 sequence at the hostname capacity boundary.
-		while ( nameBytes && ( (unsigned char)personaName[nameBytes] & 0xC0 ) == 0x80 )
-			--nameBytes;
-	}
-	memcpy( hostName, personaName, nameBytes );
+	const size_t personaCapacity = sizeof( hostName ) - sizeof( suffix ) + 1;
+	const size_t nameBytes = CopyServerName( hostName, personaCapacity, personaName );
 	memcpy( hostName + nameBytes, suffix, sizeof( suffix ) );
 
 	for ( ; object; object = object->pNext )
@@ -233,7 +246,15 @@ void CCreateMultiplayerGameGameplayPage::LoadGameOptionsList()
 		case O_STRING:
 		{
 			vgui2::TextEntry* entry = new vgui2::TextEntry( item, "DescEdit" );
-			entry->InsertString( !strcmp( object->cvarname, "hostname" ) ? hostName : object->defValue );
+			if ( !strcmp( object->cvarname, "hostname" ) )
+			{
+				entry->SetAllowNonAsciiCharacters( true );
+				entry->SetText( hostName );
+			}
+			else
+			{
+				entry->InsertString( object->defValue );
+			}
 			item->pControl = entry;
 			break;
 		}
