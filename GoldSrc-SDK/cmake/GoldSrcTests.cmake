@@ -13,6 +13,16 @@ target_include_directories(vgui_game_controls_tests PRIVATE "${GOLDSRC_ROOT}/eng
 set_target_properties(vgui_game_controls_tests PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
 add_test(NAME vgui_game_controls COMMAND vgui_game_controls_tests)
 
+add_executable(bot_buy_preference_tests "${GOLDSRC_TESTS_DIR}/bot_buy_preference_tests.cpp")
+target_include_directories(bot_buy_preference_tests PRIVATE "${GOLDSRC_ROOT}")
+target_compile_features(bot_buy_preference_tests PRIVATE cxx_std_17)
+if(MSVC)
+	target_compile_options(bot_buy_preference_tests PRIVATE /UNDEBUG)
+else()
+	target_compile_options(bot_buy_preference_tests PRIVATE -UNDEBUG)
+endif()
+add_test(NAME bot_buy_preference COMMAND bot_buy_preference_tests)
+
 add_executable(vgui2_keyvalues_symbols_tests
 	"${GOLDSRC_TESTS_DIR}/vgui2_keyvalues_symbols_tests.cpp"
 	"${GOLDSRC_ROOT}/vgui2/src/VGuiKeyValues.cpp"

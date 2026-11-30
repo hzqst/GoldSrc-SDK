@@ -5,6 +5,7 @@
 #include "nav_area.h"
 #include "nav_node.h"
 #include "cs_bot_chatter.h"
+#include "bot_buy_preference.h"
 
 class CCSBot;
 class CHostage;
@@ -170,8 +171,7 @@ public:
 
 private:
 	bool m_initialDelay;
-	int m_preferredBuyRetries;
-	int m_preferredWeaponIndex;
+	BotBuyPreferenceState m_preference;
 	int m_randomBuyRetries;
 	bool m_done;
 	bool m_buyDefuser;
