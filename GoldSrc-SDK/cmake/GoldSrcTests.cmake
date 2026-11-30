@@ -223,6 +223,7 @@ foreach(name IN ITEMS
 		voice_wavefile
 		vox
 		wad_miptex
+		wav_parsing
 		waveout_failure
 		weapon_ammo_bounds
 		weapon_prediction_ammo_bounds
