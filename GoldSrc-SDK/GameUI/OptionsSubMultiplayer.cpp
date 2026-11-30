@@ -157,20 +157,27 @@ void CrosshairImagePanel::Paint()
 
 	int wide, tall;
 	GetSize( wide, tall );
-	if ( m_pAdditive->IsSelected() )
+	int centerX = wide / 2;
+	int centerY = tall / 2;
+	// Engine fill calls use screen coordinates and bypass VGUI clipping.
+	LocalToScreen( centerX, centerY );
+	int left, top, right, bottom;
+	GetClipRect( left, top, right, bottom );
+
+	auto fill = m_pAdditive->IsSelected() ? engine->pfnFillRGBA : engine->pfnFillRGBABlend;
+	auto drawBar = [&]( int x, int y, int width, int height )
 	{
-		engine->pfnFillRGBA( wide / 2 - m_barGap - m_barSize + 1, tall / 2, m_barSize, 1, m_R, m_G, m_B, 255 );
-		engine->pfnFillRGBA( wide / 2 + m_barGap, tall / 2, m_barSize, 1, m_R, m_G, m_B, 255 );
-		engine->pfnFillRGBA( wide / 2, tall / 2 - m_barGap - m_barSize + 1, 1, m_barSize, m_R, m_G, m_B, 255 );
-		engine->pfnFillRGBA( wide / 2, tall / 2 + m_barGap, 1, m_barSize, m_R, m_G, m_B, 255 );
-	}
-	else
-	{
-		engine->pfnFillRGBABlend( wide / 2 - m_barGap - m_barSize + 1, tall / 2, m_barSize, 1, m_R, m_G, m_B, 255 );
-		engine->pfnFillRGBABlend( wide / 2 + m_barGap, tall / 2, m_barSize, 1, m_R, m_G, m_B, 255 );
-		engine->pfnFillRGBABlend( wide / 2, tall / 2 - m_barGap - m_barSize + 1, 1, m_barSize, m_R, m_G, m_B, 255 );
-		engine->pfnFillRGBABlend( wide / 2, tall / 2 + m_barGap, 1, m_barSize, m_R, m_G, m_B, 255 );
-	}
+		int x1 = min( right, x + width );
+		int y1 = min( bottom, y + height );
+		x = max( left, x );
+		y = max( top, y );
+		if ( x < x1 && y < y1 )
+			fill( x, y, x1 - x, y1 - y, m_R, m_G, m_B, 255 );
+	};
+	drawBar( centerX - m_barGap - m_barSize + 1, centerY, m_barSize, 1 );
+	drawBar( centerX + m_barGap, centerY, m_barSize, 1 );
+	drawBar( centerX, centerY - m_barGap - m_barSize + 1, 1, m_barSize );
+	drawBar( centerX, centerY + m_barGap, 1, m_barSize );
 }
 
 //-----------------------------------------------------------------------------
