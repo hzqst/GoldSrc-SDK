@@ -1,4 +1,4 @@
-"""Exercise transparent entity sorting and visible entity registration for entities without a model."""
+"""Exercise transparent entity sorting, registration and sprite glow in both renderers."""
 from pathlib import Path
 import subprocess
 import sys
@@ -21,7 +21,9 @@ def extract(filename, signature, occurrence=0, end='\n}'):
 
 
 STUBS = r'''
+#include <algorithm>
 #include <cassert>
+#include <cmath>
 #include <cstdlib>
 typedef float vec3_t[3];
 #define VectorAdd(a, b, c) ((c)[0] = (a)[0] + (b)[0], (c)[1] = (a)[1] + (b)[1], (c)[2] = (a)[2] + (b)[2])
@@ -32,7 +34,7 @@ enum modtype_t { mod_brush, mod_sprite, mod_alias, mod_studio };
 enum { kRenderNormal, kRenderTransColor, kRenderTransTexture, kRenderGlow, kRenderTransAlpha, kRenderTransAdd };
 enum { ET_NORMAL, ET_PLAYER, ET_TEMPENTITY, ET_BEAM, ET_FRAGMENTED };
 struct model_t { modtype_t type; vec3_t mins, maxs; };
-struct entity_state_t { int rendermode; };
+struct entity_state_t { int rendermode, renderfx, renderamt; float scale; };
 struct cl_entity_t { model_t* model; entity_state_t curstate; vec3_t origin; };
 typedef struct { cl_entity_t* pEnt; float distance; } transObjRef;
 #define MAX_VISEDICTS 512
@@ -41,6 +43,14 @@ static int maxTransObjs;
 static transObjRef* transObjects;
 static int numTransObjs;
 static vec3_t r_origin;
+static vec3_t r_entorigin = {100, 0, 0};
+static float Length(const vec3_t value) { return std::sqrt(DotProduct(value, value)); }
+enum { kRenderFxNoDissipation = 1, PM_GLASS_IGNORE = 2, PM_STUDIO_IGNORE = 4 };
+struct pmtrace_t { float fraction; };
+static pmtrace_t traceResult{1.0f};
+static pmtrace_t PM_PlayerTrace(const vec3_t, const vec3_t, int, int) { return traceResult; }
+static struct { int usehull; } move, *pmove = &move;
+static struct { float value; } r_traceglow;
 static int cl_numvisedicts;
 static cl_entity_t* cl_visedicts[MAX_VISEDICTS];
 static int cl_numbeamentities;
@@ -76,14 +86,26 @@ int main()
     assert(1 == cl_numvisedicts && &glow == cl_visedicts[0]);
     assert(1 == CL_AddVisibleEntity(ET_BEAM, &modelless));
     assert(1 == cl_numbeamentities && &modelless == cl_beamentities[0]);
+
+    glow.curstate.renderfx = kRenderFxNoDissipation;
+    glow.curstate.renderamt = -1;
+    assert(0.0f == GlowBlend(&glow));
+    glow.curstate.renderamt = 127;
+    assert(std::abs(127.0f / 255.0f - GlowBlend(&glow)) < 0.00001f);
+    glow.curstate.renderamt = 256;
+    assert(1.0f == GlowBlend(&glow));
+    traceResult.fraction = 0.5f;
+    assert(0.0f == GlowBlend(&glow));
 }
 '''
 
 
 def main():
     visible_entity = extract('cdll_int.cpp', 'static int CL_AddVisibleEntity( int type, cl_entity_t* ent )')
+    glow_amount = extract('r_trans.cpp', 'static float R_GlowRenderAmount( int amount )')
     for occurrence, variant in enumerate(RENDERER_VARIANTS):
-        production = [extract('r_trans.cpp', 'void AddTEntity( cl_entity_t* pEnt )', occurrence), visible_entity]
+        production = [extract('r_trans.cpp', 'void AddTEntity( cl_entity_t* pEnt )', occurrence), visible_entity,
+                      glow_amount, extract('r_trans.cpp', 'float GlowBlend( cl_entity_t* pEntity )', occurrence)]
         with tempfile.TemporaryDirectory(prefix=f'goldsrc-trans-entity-{variant}-') as folder:
             work = Path(folder)
             source = work / 'test.cpp'
