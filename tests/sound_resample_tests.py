@@ -43,10 +43,7 @@ STUBS = r'''
 #include <stdexcept>
 #include <string>
 #include <vector>
-#if defined(_WIN32)
-#define NOMINMAX
-#include <windows.h>
-#endif
+#include "guarded_bytes.h"
 using byte = unsigned char;
 struct cache_user_t { void* data; };
 struct sfx_t { char name[64]; cache_user_t cache; };
@@ -80,45 +77,6 @@ static void Check(bool condition)
  if (!condition) throw std::runtime_error("resample assertion failed");
 }
 
-// Places bytes immediately before a no-access page so any overrun faults.
-class CGuardedBuffer
-{
-public:
- explicit CGuardedBuffer(std::size_t bytes)
- {
-  const std::size_t size = bytes + 1;
-#if defined(_WIN32)
-  SYSTEM_INFO system{};
-  GetSystemInfo(&system);
-  const std::size_t page = system.dwPageSize;
-  const std::size_t pages = (size + page - 1) / page + 1;
-  m_pMemory = static_cast<byte*>(VirtualAlloc(nullptr, pages * page, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE));
-  Check(m_pMemory != nullptr);
-  DWORD oldProtection;
-  Check(VirtualProtect(m_pMemory + (pages - 1) * page, page, PAGE_NOACCESS, &oldProtection) != 0);
-  m_pData = m_pMemory + (pages - 1) * page - size;
-#else
-  m_pMemory = static_cast<byte*>(std::malloc(size));
-  Check(m_pMemory != nullptr);
-  m_pData = m_pMemory;
-#endif
- }
- ~CGuardedBuffer()
- {
-#if defined(_WIN32)
-  VirtualFree(m_pMemory, 0, MEM_RELEASE);
-#else
-  std::free(m_pMemory);
-#endif
- }
- CGuardedBuffer(const CGuardedBuffer&) = delete;
- CGuardedBuffer& operator=(const CGuardedBuffer&) = delete;
- byte* Data() const { return m_pData; }
-private:
- byte* m_pMemory{};
- byte* m_pData{};
-};
-
 struct ResampleResult
 {
  int length;
@@ -126,22 +84,29 @@ struct ResampleResult
  std::vector<int> samples;
 };
 
+static std::size_t AlignedCacheSize(int bytes)
+{
+ const std::size_t size = offsetof(sfxcache_t, data) + bytes;
+ constexpr auto alignment = alignof(sfxcache_t);
+ return (size + alignment - 1) / alignment * alignment;
+}
+
 // Allocates the cache the way S_LoadSound does, then lets ResampleSfx fill it.
 static ResampleResult Resample(int rate, int width, const std::vector<byte>& input)
 {
  const int insamples = static_cast<int>(input.size()) / width;
  const int bytes = S_GetResampledBytes(insamples, width, S_GetResampleStep(rate));
  Check(bytes >= 0);
- CGuardedBuffer source(input.size());
- std::memcpy(source.Data(), input.data(), input.size());
- CGuardedBuffer cache(offsetof(sfxcache_t, data) + bytes);
- auto* pCache = reinterpret_cast<sfxcache_t*>(cache.Data());
+ CGuardedBytes source(input.size());
+ std::memcpy(source.GetData(), input.data(), input.size());
+ CGuardedBytes cache(AlignedCacheSize(bytes));
+ auto* pCache = reinterpret_cast<sfxcache_t*>(cache.GetData());
  pCache->length = insamples;
  pCache->loopstart = -1;
  pCache->speed = rate;
  pCache->width = width;
  sfx_t sound{"test.wav", {pCache}};
- ResampleSfx(&sound, rate, width, source.Data(), static_cast<int>(input.size()));
+ ResampleSfx(&sound, rate, width, source.GetData(), static_cast<int>(input.size()));
  ResampleResult result{pCache->length, pCache->speed, {}};
  for (int i = 0; i < pCache->length; ++i)
  {
@@ -209,16 +174,16 @@ int main(int argc, char** argv)
    const std::vector<byte> input = Ramp(ShortCount, 2);
    const int bytes = S_GetResampledBytes(ShortCount, 2, S_GetResampleStep(HighRate));
    Check(bytes >= 0);
-   CGuardedBuffer source(input.size());
-   std::memcpy(source.Data(), input.data(), input.size());
-   CGuardedBuffer cache(offsetof(sfxcache_t, data) + bytes);
-   auto* pCache = reinterpret_cast<sfxcache_t*>(cache.Data());
+   CGuardedBytes source(input.size());
+   std::memcpy(source.GetData(), input.data(), input.size());
+   CGuardedBytes cache(AlignedCacheSize(bytes));
+   auto* pCache = reinterpret_cast<sfxcache_t*>(cache.GetData());
    pCache->length = ShortCount;
    pCache->loopstart = -1;
    pCache->speed = HighRate;
    pCache->width = 2;
    sfx_t sound{"short.wav", {pCache}};
-   ResampleSfx(&sound, HighRate, 2, source.Data(), ShortCount * 2 - 6);
+   ResampleSfx(&sound, HighRate, 2, source.GetData(), ShortCount * 2 - 6);
    Check(ShortCount - 4 == reinterpret_cast<short*>(pCache->data)[ShortCount - 1]);
   }
   else if (test == "limits")
@@ -255,7 +220,8 @@ def main():
     with tempfile.TemporaryDirectory(prefix='goldsrc-resample-') as folder:
         source_file, executable = Path(folder) / 'test.cpp', Path(folder) / 'test.exe'
         source_file.write_text(STUBS + '\n'.join(functions) + TESTS)
-        executable = compile_program([source_file], executable)
+        executable = compile_program([source_file], executable, includes=[Path(__file__).resolve().parent],
+                                     defines=["NOMINMAX"])
         failed = []
         for scenario in scenarios:
             result = subprocess.run([str(executable), scenario])

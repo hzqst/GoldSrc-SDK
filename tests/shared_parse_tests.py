@@ -44,5 +44,6 @@ with tempfile.TemporaryDirectory() as directory:
     test = path / "shared_parse.cpp"
     test.write_text(TEST, encoding="utf-8")
     executable = path / "shared_parse.exe"
-    compile_program([test, SOURCE], executable, includes=[SOURCE.parent.parent])
+    defines = ["LINUX"] if sys.platform.startswith("linux") else []
+    compile_program([test, SOURCE], executable, includes=[SOURCE.parent.parent], defines=defines)
     subprocess.run([str(executable)], check=True)
