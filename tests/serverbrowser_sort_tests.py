@@ -99,6 +99,7 @@ public:
  HServerListRequest m_hServerRequest=nullptr;
  bool m_bAutoSelectFirstItemInGameList=false; int m_iServerRefreshCount=0;
  char m_szGameFilter[32]={};
+ CGameID m_iLimitToAppID;
  serverdisplay_t* GetServer(int serverID);
  void ServerResponded(int iServer, gameserveritem_t* pServerItem);
  void ApplyGameFilters();
@@ -119,6 +120,18 @@ static gameserveritem_t Server(int id, const char* name, const char* map, const 
  gameserveritem_t server; server.m_NetAdr.Init(0x7f000001u + id, 27015, 27015);
  server.SetName(name); strcpy(server.m_szMap, map); strcpy(server.m_szGameDescription, desc);
  server.m_nAppID=70; server.m_nPlayers=4; server.m_nMaxPlayers=16; return server;
+}
+static void RequestedAppIdPassesPrimaryFilters() {
+ constexpr unsigned int svenCoopAppId=225840;
+ CBaseGamesPage page;
+ gameserveritem_t server=Server(1, "Server", "map", "description");
+ assert(page.CheckPrimaryFilters(server));
+ server.m_nAppID=svenCoopAppId;
+ assert(!page.CheckPrimaryFilters(server));
+ page.m_iLimitToAppID=CGameID(svenCoopAppId);
+ assert(page.CheckPrimaryFilters(server));
+ server.m_nAppID=svenCoopAppId+1;
+ assert(!page.CheckPrimaryFilters(server));
 }
 static int Compare(CompareFunc compare, int id1, int id2) {
  vgui2::ListPanel panel; vgui2::ListPanelItem p1{(unsigned int)id1}, p2{(unsigned int)id2};
@@ -233,7 +246,8 @@ def main():
                       'int CBaseGamesPage::ServerNameCompare(']:
         code += function(source, signature)
     code += TESTS
-    code += '\nint main() { SanitizedStrings(); DisplayUsesSanitizedData(); SortUsesSanitizedData(); CountValidation(); }\n'
+    code += ('\nint main() { SanitizedStrings(); DisplayUsesSanitizedData(); SortUsesSanitizedData(); '
+             'CountValidation(); RequestedAppIdPassesPrimaryFilters(); }\n')
     with tempfile.TemporaryDirectory(prefix='goldsrc-serverbrowser-') as folder:
         path = Path(folder)
         (path / 'test.cpp').write_text(code)

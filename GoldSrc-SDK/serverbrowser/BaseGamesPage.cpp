@@ -1263,8 +1263,9 @@ bool CBaseGamesPage::CheckPrimaryFilters( gameserveritem_t &server )
 	if ( server.m_nMaxPlayers < 0 || server.m_nMaxPlayers > maxPlayers )
 		return false;
 
-	// only list servers with an app ID below 200
-	return server.m_nAppID < 200;
+	// Standalone games such as Sven Co-op have App IDs outside the legacy range.
+	constexpr unsigned int kLegacyAppIDLimit = 200;
+	return server.m_nAppID < kLegacyAppIDLimit || server.m_nAppID == m_iLimitToAppID.AppID();
 }
 
 //-----------------------------------------------------------------------------
