@@ -1,3 +1,11 @@
+#include <algorithm>
+
+static float R_GlowRenderAmount( int amount )
+{
+	constexpr int fullAmount = 255;
+	return static_cast<float>( std::clamp( amount, 0, fullAmount ) * ( 1.0 / fullAmount ) );
+}
+
 #if defined( SW_RENDERER )
 
 #include "r_local.h"
@@ -533,7 +541,7 @@ float GlowBlend( cl_entity_t* pEntity )
 		return 0.0f;
 
 	if ( pEntity->curstate.renderfx == kRenderFxNoDissipation )
-		return (float)( pEntity->curstate.renderamt * ( 1.0 / 255.0 ) );
+		return R_GlowRenderAmount( pEntity->curstate.renderamt );
 
 	brightness = (float)( 19000.0 / ( dist * dist ) );
 	if ( brightness < 0.05 )
@@ -909,7 +917,7 @@ float GlowBlend( cl_entity_t* pEntity )
 		return 0.0f;
 
 	if ( pEntity->curstate.renderfx == kRenderFxNoDissipation )
-		return (float)( pEntity->curstate.renderamt * ( 1.0 / 255.0 ) );
+		return R_GlowRenderAmount( pEntity->curstate.renderamt );
 
 	// UNDONE: Tweak these magic numbers (19000 - falloff & 200 - sprite size)
 	brightness = (float)( 19000.0 / ( dist * dist ) );
