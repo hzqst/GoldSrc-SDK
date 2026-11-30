@@ -89,7 +89,7 @@ void CCommandMenu::UpdateCommandMenu()
 	PositionCommandMenu();
 	m_pMenu->SetKeyBoardInputEnabled( false );
 	m_pMenu->SetBorder( NULL );
-	m_pMenu->SetBgColor( scheme ? GetBgColor() : Color( 0, 0, 0, 200 ) );
+	m_pMenu->SetBgColor( scheme ? GetSchemeColor( "WindowBG", scheme ) : Color( 0, 0, 0, 200 ) );
 	SetMenuVisible( true );
 }
 
