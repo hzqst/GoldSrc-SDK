@@ -13,6 +13,19 @@ target_include_directories(vgui_game_controls_tests PRIVATE "${GOLDSRC_ROOT}/eng
 set_target_properties(vgui_game_controls_tests PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
 add_test(NAME vgui_game_controls COMMAND vgui_game_controls_tests)
 
+add_executable(vgui2_keyvalues_symbols_tests
+	"${GOLDSRC_TESTS_DIR}/vgui2_keyvalues_symbols_tests.cpp"
+	"${GOLDSRC_ROOT}/vgui2/src/VGuiKeyValues.cpp"
+	"${GOLDSRC_ROOT}/vgui2/src/public/MemPool.cpp"
+	"${GOLDSRC_ROOT}/public/interface.cpp"
+)
+target_include_directories(vgui2_keyvalues_symbols_tests PRIVATE
+	"${GOLDSRC_ROOT}/vgui2/src" "${GOLDSRC_ROOT}/vgui2/src/public" "${GOLDSRC_ROOT}/public")
+target_compile_features(vgui2_keyvalues_symbols_tests PRIVATE cxx_std_17)
+target_compile_definitions(vgui2_keyvalues_symbols_tests PRIVATE NOMINMAX)
+target_link_libraries(vgui2_keyvalues_symbols_tests PRIVATE ${CMAKE_DL_LIBS})
+add_test(NAME vgui2_keyvalues_symbols COMMAND vgui2_keyvalues_symbols_tests)
+
 # One test per line, in alphabetical order, so that tests added in parallel rarely conflict.
 foreach(name IN ITEMS
 		baseui_shutdown
