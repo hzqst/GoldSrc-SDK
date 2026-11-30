@@ -944,6 +944,9 @@ void ListPanel::OpenColumnChoiceMenu()
 //-----------------------------------------------------------------------------
 void ListPanel::SetColumnHeaderImage( int column, int image )
 {
+	if ( !m_CurrentColumns.IsValidIndex( column ) )
+		return;
+
 	ASSERT_AT( m_pImageList, 690 );
 	Button* header = m_ColumnsData[m_CurrentColumns[column]].m_pHeader;
 	header->SetTextImageIndex( -1 );
@@ -956,6 +959,9 @@ void ListPanel::SetColumnHeaderImage( int column, int image )
 //-----------------------------------------------------------------------------
 void ListPanel::SetColumnHeaderTooltip( int column, const char* text )
 {
+	if ( !m_CurrentColumns.IsValidIndex( column ) )
+		return;
+
 	m_ColumnsData[m_CurrentColumns[column]].m_pHeader->GetTooltip()->SetText( text );
 	m_ColumnsData[m_CurrentColumns[column]].m_pHeader->GetTooltip()->SetTooltipFormatToSingleLine();
 	m_ColumnsData[m_CurrentColumns[column]].m_pHeader->GetTooltip()->SetTooltipDelay( 0 );
@@ -966,6 +972,9 @@ void ListPanel::AddColumnHeader( int index, const char* columnName, const char* 
 {
 	ASSERT_AT( minWidth <= width, 547 );
 	ASSERT_AT( maxWidth >= width, 548 );
+
+	if ( index < 0 || index > m_CurrentColumns.Count() )
+		return;
 
 	// get our permanent index
 	unsigned char columnIndex = m_ColumnsData.AddToTail();
@@ -1014,6 +1023,9 @@ void ListPanel::AddColumnHeader( int index, const char* columnName, const char* 
 //-----------------------------------------------------------------------------
 void ListPanel::RemoveColumn( int column )
 {
+	if ( !m_CurrentColumns.IsValidIndex( column ) )
+		return;
+
 	unsigned char columnIndex = m_CurrentColumns[column];
 	// remove it from the current columns
 	m_CurrentColumns.Remove( column );
@@ -1044,7 +1056,8 @@ void ListPanel::RemoveColumn( int column )
 //-----------------------------------------------------------------------------
 void ListPanel::ResortColumnRBTree( int col )
 {
-	ASSERT_AT( m_CurrentColumns.IsValidIndex(col), 615 );
+	if ( !m_CurrentColumns.IsValidIndex( col ) )
+		return;
 
 	unsigned char dataColumnIndex = m_CurrentColumns[col];
 	int columnHistoryIndex = m_ColumnsHistory.Find( dataColumnIndex );

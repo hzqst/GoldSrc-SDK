@@ -42,8 +42,9 @@ public:
 template <class T> class CUtlVector {
 public:
  int Count() const { return (int)items.size(); }
+ bool IsValidIndex(int i) const { return i >= 0 && i < Count(); }
  int AddToTail(const T& item) { items.push_back(item); return Count() - 1; }
- T& operator[](int i) { return items[i]; }
+ T& operator[](int i) { assert(IsValidIndex(i)); return items[i]; }
 private:
  std::vector<T> items;
 };
@@ -179,6 +180,8 @@ static void ReplacingAListGivesTheHeadersTheImageAtTheSameIndex() {
  list.SetColumnHeaderImage(0, 1);
  list.SetColumnHeaderImage(1, 0);
  list.SetColumnHeaderImage(2, second);
+ list.SetColumnHeaderImage(-1, 0);
+ list.SetColumnHeaderImage(4, 0);
  ImageList* next = new ImageList;
  next->AddImage();
  list.SetImageList(next, true);
