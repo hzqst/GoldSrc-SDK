@@ -577,18 +577,23 @@ NavErrorType CNavArea::PostLoad( void )
 	// connect areas together
 	for( int d=0; d<NUM_DIRECTIONS; d++ )
 	{
-		NavConnectList::iterator iter;
-		for( iter = m_connect[d].begin(); iter != m_connect[d].end(); ++iter )
+		NavConnectList::iterator iter = m_connect[d].begin();
+		while( iter != m_connect[d].end() )
 		{
 			NavConnect *connect = &(*iter);
 
 			unsigned int id = connect->id;
 			connect->area = TheNavAreaGrid.GetNavAreaByID( id );
-			if (id && connect->area == NULL)
+			if (connect->area == NULL)
 			{
+				// pathfinding and the other connection consumers require a resolved area
 				CONSOLE_ECHO( "ERROR: Corrupt navigation data. Cannot connect Navigation Areas.\n" );
 				error = NAV_CORRUPT_DATA;
+				iter = m_connect[d].erase( iter );
+				continue;
 			}
+
+			++iter;
 		}
 	}
 
@@ -1073,11 +1078,17 @@ NavErrorType LoadNavigationMap( void )
 
 
 	// allow areas to connect to each other, etc
+	// Keep the usable mesh so bots do not relearn the map over the existing NAV file.
+	unsigned int corruptAreaCount = 0;
 	for( iter = TheNavAreaList.begin(); iter != TheNavAreaList.end(); ++iter )
 	{
 		CNavArea *area = *iter;
-		area->PostLoad();
+		if (area->PostLoad() != NAV_OK)
+			++corruptAreaCount;
 	}
+
+	if (corruptAreaCount)
+		CONSOLE_ECHO( "WARNING: %u Navigation Areas in '%s' have corrupt data.\n", corruptAreaCount, filename );
 
 	// load legacy location file (Places)
 	if (version < 5)
