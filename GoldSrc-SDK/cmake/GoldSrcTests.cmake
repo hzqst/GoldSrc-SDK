@@ -23,6 +23,16 @@ else()
 endif()
 add_test(NAME bot_buy_preference COMMAND bot_buy_preference_tests)
 
+add_executable(bot_walkable_trace_tests "${GOLDSRC_TESTS_DIR}/bot_walkable_trace_tests.cpp")
+target_include_directories(bot_walkable_trace_tests PRIVATE "${GOLDSRC_ROOT}")
+target_compile_features(bot_walkable_trace_tests PRIVATE cxx_std_17)
+if(MSVC)
+	target_compile_options(bot_walkable_trace_tests PRIVATE /UNDEBUG)
+else()
+	target_compile_options(bot_walkable_trace_tests PRIVATE -UNDEBUG)
+endif()
+add_test(NAME bot_walkable_trace COMMAND bot_walkable_trace_tests)
+
 add_executable(vgui2_keyvalues_symbols_tests
 	"${GOLDSRC_TESTS_DIR}/vgui2_keyvalues_symbols_tests.cpp"
 	"${GOLDSRC_ROOT}/vgui2/src/VGuiKeyValues.cpp"

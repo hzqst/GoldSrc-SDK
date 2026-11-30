@@ -331,15 +331,33 @@ inline bool IsWalkableTraceLineClear( Vector &from, Vector &to, unsigned int fla
 	TraceResult result;
 	edict_t *ignore = NULL;
 	Vector useFrom = from;
+	bool retriedInPlace = false;
 
 	while(true)
 	{
 		UTIL_TraceLine( useFrom, to, ignore_monsters, ignore, &result );
 
+		// a trace can leave a solid and still reach the end, so check where it started
+		if (result.fStartSolid)
+		{
+			if (!IsEntityWalkable( VARS( result.pHit ), flags ))
+				return false;
+
+			// a walkable entity can mask a start inside the world. Retry once from
+			// the same point to avoid alternating between overlapping walkable entities.
+			if (retriedInPlace)
+				return false;
+
+			retriedInPlace = true;
+			ignore = result.pHit;
+			continue;
+		}
+
 		// if we hit a walkable entity, try again
 		if (result.flFraction != 1.0f && IsEntityWalkable( VARS( result.pHit ), flags ))
 		{
 			ignore = result.pHit;
+			retriedInPlace = false;
 
 			// start from just beyond where we hit to avoid infinite loops
 			Vector dir = to - from;
