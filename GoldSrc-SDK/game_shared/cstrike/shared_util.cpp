@@ -220,6 +220,9 @@ skipWhitespace:
  */
 bool SharedTokenWaiting( const char* buffer )
 {
+	if ( !buffer )
+		return false;
+
 	while ( *buffer && *buffer != '\n' )
 	{
 		if ( !isspace( *buffer ) || isalnum( *buffer ) )
