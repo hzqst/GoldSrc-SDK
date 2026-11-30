@@ -8,6 +8,7 @@
 #include "host.h"
 #include "mem.h"
 #include "pm_defs.h"
+#include "pmove_overflow.h"
 #include "protocol.h"
 #include "server.h"
 #include "sys.h"
@@ -178,6 +179,7 @@ static bool CL_IsPredictionModel( const model_t* model )
 
 void CL_SetSolidEntities()
 {
+	static PMoveOverflow overflow;
 	int i;
 	physent_t* pe;
 	packet_entities_t* pack;
@@ -225,8 +227,14 @@ void CL_SetSolidEntities()
 			 && static_cast<unsigned int>( state->owner ) - 1u == static_cast<unsigned int>( cl.playernum ) )
 			continue;
 
-		if ( CL_IsPredictionModel( model ) && pmove->numvisent < MAX_PHYSENTS )
-			CL_AddStateToEntlist( &pmove->visents[pmove->numvisent++], state );
+		const bool predictionModel = CL_IsPredictionModel( model );
+		if ( predictionModel )
+		{
+			if ( pmove->numvisent < MAX_PHYSENTS )
+				CL_AddStateToEntlist( &pmove->visents[pmove->numvisent++], state );
+			else
+				++overflow.visentDrops;
+		}
 
 		if ( state->solid == SOLID_TRIGGER || ( state->solid == SOLID_NOT && state->skin >= CONTENTS_EMPTY ) )
 			continue;
@@ -235,14 +243,14 @@ void CL_SetSolidEntities()
 			continue;
 
 		VectorSubtract( state->maxs, state->mins, size );
-		if ( Length( size ) == 0.0f || !CL_IsPredictionModel( model ) )
+		if ( Length( size ) == 0.0f || !predictionModel )
 			continue;
 
 		if ( state->solid == SOLID_NOT && state->skin == CONTENTS_LADDER )
 		{
 			if ( pmove->nummoveent >= MAX_MOVEENTS )
 			{
-				Con_DPrintf( "CL_SetSolidEntities:  pmove->nummoveent >= MAX_MOVEENTS\n" );
+				++overflow.moveentDrops;
 				continue;
 			}
 			pe = &pmove->moveents[pmove->nummoveent++];
@@ -251,7 +259,7 @@ void CL_SetSolidEntities()
 		{
 			if ( pmove->numphysent >= MAX_PHYSENTS )
 			{
-				Con_DPrintf( "CL_SetSolidEntities:  pmove->numphysent >= MAX_PHYSENTS\n" );
+				++overflow.physentHits;
 				continue;
 			}
 			pe = &pmove->physents[pmove->numphysent++];
@@ -259,6 +267,8 @@ void CL_SetSolidEntities()
 
 		CL_AddStateToEntlist( pe, state );
 	}
+
+	overflow.Report( "CL_SetSolidEntities" );
 }
 
 qboolean CL_IsPlayerIndex( int index )

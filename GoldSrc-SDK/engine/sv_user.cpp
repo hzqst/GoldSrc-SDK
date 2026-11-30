@@ -6,6 +6,7 @@
 #include "host.h"
 #include "keys.h"
 #include "pm_defs.h"
+#include "pmove_overflow.h"
 #include "sys.h"
 #include "cmd.h"
 #include "common.h"
@@ -1175,7 +1176,7 @@ void SV_CopyEdictToPhysent( physent_t* physent, int index, edict_t* entity )
 	}
 }
 
-static void SV_AddLinksToPM_( areanode_t* node, float* mins, float* maxs )
+static void SV_AddLinksToPM_( areanode_t* node, float* mins, float* maxs, PMoveOverflow& overflow )
 {
 	for ( ;; )
 	{
@@ -1201,6 +1202,8 @@ static void SV_AddLinksToPM_( areanode_t* node, float* mins, float* maxs )
 				visible = &pmove->visents[pmove->numvisent++];
 				SV_CopyEdictToPhysent( visible, entityIndex, entity );
 			}
+			else
+				++overflow.visentDrops;
 			if ( entity->v.solid == SOLID_NOT && ( !entity->v.skin || !entity->v.modelindex ) )
 				continue;
 			if ( ( entity->v.flags & FL_MONSTERCLIP ) && entity->v.solid == SOLID_BSP )
@@ -1235,7 +1238,7 @@ static void SV_AddLinksToPM_( areanode_t* node, float* mins, float* maxs )
 			{
 				if ( pmove->nummoveent >= MAX_MOVEENTS )
 				{
-					Con_DPrintf( "SV_AddLinksToPM:  pmove->nummoveent >= MAX_MOVEENTS\n" );
+					++overflow.moveentDrops;
 					continue;
 				}
 				physical = &pmove->moveents[pmove->nummoveent++];
@@ -1244,7 +1247,8 @@ static void SV_AddLinksToPM_( areanode_t* node, float* mins, float* maxs )
 			{
 				if ( pmove->numphysent >= MAX_PHYSENTS )
 				{
-					Con_DPrintf( "SV_AddLinksToPM:  pmove->numphysent >= MAX_PHYSENTS\n" );
+					// This stops traversal, so count the limit hit rather than omitted entities.
+					++overflow.physentHits;
 					return;
 				}
 				physical = &pmove->physents[pmove->numphysent++];
@@ -1260,7 +1264,7 @@ static void SV_AddLinksToPM_( areanode_t* node, float* mins, float* maxs )
 		if ( node->axis == -1 )
 			return;
 		if ( maxs[node->axis] > node->dist )
-			SV_AddLinksToPM_( node->children[0], mins, maxs );
+			SV_AddLinksToPM_( node->children[0], mins, maxs, overflow );
 		if ( node->dist <= mins[node->axis] )
 			return;
 		node = node->children[1];
@@ -1269,6 +1273,7 @@ static void SV_AddLinksToPM_( areanode_t* node, float* mins, float* maxs )
 
 void SV_AddLinksToPM( areanode_t* node, float* origin )
 {
+	static PMoveOverflow overflow;
 	constexpr float PLAYER_MOVE_SEARCH_RADIUS = 256.0f;
 	Q_memset( &pmove->physents[0], 0, sizeof( physent_t ) );
 	Q_memset( &pmove->visents[0], 0, sizeof( physent_t ) );
@@ -1296,7 +1301,8 @@ void SV_AddLinksToPM( areanode_t* node, float* origin )
 		mins[axis] = origin[axis] - PLAYER_MOVE_SEARCH_RADIUS;
 		maxs[axis] = origin[axis] + PLAYER_MOVE_SEARCH_RADIUS;
 	}
-	SV_AddLinksToPM_( node, mins, maxs );
+	SV_AddLinksToPM_( node, mins, maxs, overflow );
+	overflow.Report( "SV_AddLinksToPM" );
 }
 
 extern areanode_t sv_areanodes[];
