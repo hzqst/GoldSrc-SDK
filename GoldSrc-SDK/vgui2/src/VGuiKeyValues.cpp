@@ -85,6 +85,9 @@ HKeySymbol CVGuiKeyValues::GetSymbolForString( const char* name )
 	int length;
 	HKeySymbol symbol;
 
+	if ( !name )
+		name = "";
+
 	bucket = CaseInsensitiveHash( name, m_HashTable.Count() );
 	item = &m_HashTable[bucket];
 
