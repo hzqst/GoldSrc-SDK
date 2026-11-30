@@ -117,6 +117,7 @@ foreach(name IN ITEMS
 		serverbrowser_password
 		serverbrowser_sort
 		serverinfo_mapcycle
+		shared_parse
 		skeletal_model
 		sound_msg
 		sound_resample
