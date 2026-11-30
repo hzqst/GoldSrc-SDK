@@ -71,11 +71,71 @@ static const WeaponBuyInfo secondaryWeaponBuyInfoCT[3] =
 	{ BUY_PISTOL, true, "fn57" }
 };
 
+static const char* GetPreferredWeaponBuyAlias( int id )
+{
+	return id == WEAPON_SHIELDGUN ? "shield" : WeaponIDToAlias( id );
+}
+
+static bool IsPreferredWeaponAllowed( int id )
+{
+	if ( id == WEAPON_SHIELDGUN )
+		return cv_bot_allow_shield.value > 0.0f;
+
+	const char* alias = WeaponIDToAlias( id );
+	if ( !alias )
+		return false;
+
+	int weaponClass = -1;
+	for ( int i = 0; i < 13; ++i )
+	{
+		if ( !stricmp( alias, primaryWeaponBuyInfoCT[i].alias ) )
+		{
+			weaponClass = primaryWeaponBuyInfoCT[i].weaponClass;
+			break;
+		}
+		if ( !stricmp( alias, primaryWeaponBuyInfoT[i].alias ) )
+		{
+			weaponClass = primaryWeaponBuyInfoT[i].weaponClass;
+			break;
+		}
+	}
+	if ( weaponClass < 0 )
+	{
+		for ( int i = 0; i < 3; ++i )
+		{
+			if ( !stricmp( alias, secondaryWeaponBuyInfoCT[i].alias )
+				|| !stricmp( alias, secondaryWeaponBuyInfoT[i].alias ) )
+			{
+				weaponClass = BUY_PISTOL;
+				break;
+			}
+		}
+	}
+	switch ( weaponClass )
+	{
+	case BUY_PISTOL: return cv_bot_allow_pistols.value > 0.0f;
+	case BUY_SHOTGUN: return !( cv_bot_allow_shotguns.value <= 0.0f );
+	case BUY_SUB_MACHINE_GUN: return !( cv_bot_allow_sub_machine_guns.value <= 0.0f );
+	case BUY_RIFLE: return !( cv_bot_allow_rifles.value <= 0.0f );
+	case BUY_MACHINE_GUN: return !( cv_bot_allow_machine_guns.value <= 0.0f );
+	case BUY_SNIPER_RIFLE: return !( cv_bot_allow_snipers.value <= 0.0f );
+	}
+	return true;
+}
+
+static BotBuyPreference GetBotBuyPreference( int id )
+{
+	BotBuyPreference preference;
+	preference.weaponId = id;
+	preference.weaponClass = WeaponIDToWeaponClass( id );
+	preference.allowed = IsPreferredWeaponAllowed( id );
+	return preference;
+}
+
 void BuyState::OnEnter( CCSBot* bot )
 {
 	m_randomBuyRetries = 0;
-	m_preferredBuyRetries = 0;
-	m_preferredWeaponIndex = 0;
+	m_preference = MakeBotBuyPreferenceState();
 	m_done = false;
 	m_initialDelay = true;
 	bot->EquipBestWeapon( false );
@@ -150,76 +210,20 @@ void BuyState::OnUpdate( CCSBot* bot )
 	bot->m_stateTimestamp = gpGlobals->time;
 
 	const BotProfile* profile = bot->GetProfile();
-	if ( m_preferredWeaponIndex < profile->GetWeaponPreferenceCount() )
+	BotBuyInventory inventory;
+	inventory.hasShield = bot->HasShield();
+	inventory.primaryWeaponId = bot->m_rgpPlayerItems[1] ? bot->m_rgpPlayerItems[1]->m_iId : WEAPON_NONE;
+	inventory.pistolWeaponId = bot->m_rgpPlayerItems[2] ? bot->m_rgpPlayerItems[2]->m_iId : WEAPON_NONE;
+	BotBuyPreferenceStep step = UpdateBotBuyPreference( m_preference, profile->GetWeaponPreferenceCount(), inventory,
+		[ profile ]( int index ) { return GetBotBuyPreference( profile->GetWeaponPreference( index ) ); } );
+	if ( step == BotBuyPreferenceStep::Wait )
+		return;
+	if ( step == BotBuyPreferenceStep::Buy )
 	{
-		if ( m_preferredBuyRetries > 1 )
-		{
-			m_preferredBuyRetries = 0;
-			++m_preferredWeaponIndex;
-			return;
-		}
-		int id = profile->GetWeaponPreference( m_preferredWeaponIndex );
-		if ( ( bot->m_pActiveItem && bot->m_pActiveItem->m_iId == id )
-			|| ( bot->HasShield() && id == WEAPON_SHIELDGUN ) )
-		{
-			m_preferredWeaponIndex = 9999;
-			return;
-		}
-		const char* alias;
-		bool allowed = true;
-		if ( id == WEAPON_SHIELDGUN )
-		{
-			alias = "shield";
-			allowed = cv_bot_allow_shield.value > 0.0f;
-		}
-		else
-		{
-			alias = WeaponIDToAlias( id );
-			int weaponClass = -1;
-			for ( int i = 0; i < 13; ++i )
-			{
-				if ( !stricmp( alias, primaryWeaponBuyInfoCT[i].alias ) )
-				{
-					weaponClass = primaryWeaponBuyInfoCT[i].weaponClass;
-					break;
-				}
-				if ( !stricmp( alias, primaryWeaponBuyInfoT[i].alias ) )
-				{
-					weaponClass = primaryWeaponBuyInfoT[i].weaponClass;
-					break;
-				}
-			}
-			if ( weaponClass < 0 )
-			{
-				for ( int i = 0; i < 3; ++i )
-				{
-					if ( !stricmp( alias, secondaryWeaponBuyInfoCT[i].alias )
-						|| !stricmp( alias, secondaryWeaponBuyInfoT[i].alias ) )
-					{
-						weaponClass = BUY_PISTOL;
-						break;
-					}
-				}
-			}
-			switch ( weaponClass )
-			{
-			case BUY_PISTOL: allowed = cv_bot_allow_pistols.value > 0.0f; break;
-			case BUY_SHOTGUN: allowed = !( cv_bot_allow_shotguns.value <= 0.0f ); break;
-			case BUY_SUB_MACHINE_GUN: allowed = !( cv_bot_allow_sub_machine_guns.value <= 0.0f ); break;
-			case BUY_RIFLE: allowed = !( cv_bot_allow_rifles.value <= 0.0f ); break;
-			case BUY_MACHINE_GUN: allowed = !( cv_bot_allow_machine_guns.value <= 0.0f ); break;
-			case BUY_SNIPER_RIFLE: allowed = !( cv_bot_allow_snipers.value <= 0.0f ); break;
-			}
-			allowed = allowed && alias != NULL;
-		}
-		if ( allowed )
-		{
-			bot->ClientCommand( alias );
-			bot->PrintIfWatched( "Tried to buy preferred weapon %s.\n", alias );
-			++m_preferredBuyRetries;
-			return;
-		}
-		++m_preferredBuyRetries;
+		const char* alias = GetPreferredWeaponBuyAlias( profile->GetWeaponPreference( m_preference.index ) );
+		bot->ClientCommand( alias );
+		bot->PrintIfWatched( "Tried to buy preferred weapon %s.\n", alias );
+		return;
 	}
 
 	if ( !bot->m_bHasPrimary )
@@ -284,17 +288,17 @@ void BuyState::OnUpdate( CCSBot* bot )
 
 	bot->ClientCommand( "vesthelm" );
 	bot->ClientCommand( "vest" );
-	if ( cv_bot_allow_pistols.value > 0.0f && !profile->HasPistolPreference() )
+	BotBuySecondaryPlan secondary = GetBotBuySecondaryPlan( cv_bot_allow_pistols.value > 0.0f, m_buyPistol,
+		profile->HasPistolPreference() );
+	if ( secondary.buyRandomPistol )
 	{
-		if ( m_buyPistol )
-		{
-			int index = RANDOM_LONG( 0, 2 );
-			bot->ClientCommand( bot->m_iTeam == TERRORIST
-				? secondaryWeaponBuyInfoT[index].alias : secondaryWeaponBuyInfoCT[index].alias );
-			m_buyPistol = false;
-		}
-		bot->ClientCommand( "secammo" );
+		int index = RANDOM_LONG( 0, 2 );
+		bot->ClientCommand( bot->m_iTeam == TERRORIST
+			? secondaryWeaponBuyInfoT[index].alias : secondaryWeaponBuyInfoCT[index].alias );
+		m_buyPistol = false;
 	}
+	if ( secondary.buySecondaryAmmo )
+		bot->ClientCommand( "secammo" );
 	if ( m_buyGrenade && !bot->HasGrenade() )
 	{
 		if ( !UTIL_IsTeamAllBots( bot->m_iTeam ) )

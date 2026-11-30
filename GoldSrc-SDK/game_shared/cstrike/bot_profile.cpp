@@ -56,6 +56,7 @@ BotProfileManager *TheBotProfiles = NULL;
 #include "bot.h"
 #include "bot_util.h"
 #endif
+#include "bot_buy_preference.h"
 
 //--------------------------------------------------------------------------------------------------------
 /**
@@ -114,7 +115,7 @@ bool BotProfile::HasPrimaryPreference( void ) const
 bool BotProfile::HasPistolPreference( void ) const
 {
 	for( int i=0; i<m_weaponPreferenceCount; ++i )
-		if (AliasToWeaponClass( WeaponIDToAlias( m_weaponPreference[i] ) ) == WEAPONCLASS_PISTOL)
+		if (IsBotPistolPreference( m_weaponPreference[i], AliasToWeaponClass( WeaponIDToAlias( m_weaponPreference[i] ) ) ))
 			return true;
 
 	return false;
