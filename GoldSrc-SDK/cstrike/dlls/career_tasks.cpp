@@ -197,6 +197,9 @@ struct TaskInfo
 	TaskFactoryFunction		factory;
 };
 
+// Keep in sync with minTaskRepeat in GameUI/CareerGameTasks.cpp.
+static const int s_minTaskEventCount = 1;
+
 static const TaskInfo taskInfo[] =
 {
 	{ "defuse", EVENT_BOMB_DEFUSED, CCareerTask::NewTask },
@@ -571,6 +574,8 @@ void CCareerTaskManager::Reset( bool deleteTasks )
 void CCareerTaskManager::AddTask( const char* taskName, const char* weaponName, int eventCount,
 	bool mustLive, bool crossRounds, bool isComplete )
 {
+	if ( eventCount < s_minTaskEventCount )
+		eventCount = s_minTaskEventCount;
 	activeTaskDefinitions.push_back( { taskName, weaponName, eventCount, mustLive, crossRounds, isComplete } );
 	++m_nextId;
 	for ( const TaskInfo* pInfo = taskInfo; pInfo->taskName; ++pInfo )
