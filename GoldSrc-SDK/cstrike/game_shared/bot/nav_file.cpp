@@ -655,7 +655,7 @@ NavErrorType CNavArea::PostLoad( void )
 		}
 
 		// resolve HidingSpot IDs
-		for( SpotOrderList::iterator oiter = e->spotList.begin(); oiter != e->spotList.end(); ++oiter )
+		for( SpotOrderList::iterator oiter = e->spotList.begin(); oiter != e->spotList.end(); )
 		{
 			SpotOrder *order = &(*oiter);
 
@@ -664,7 +664,10 @@ NavErrorType CNavArea::PostLoad( void )
 			{
 				CONSOLE_ECHO( "ERROR: Corrupt navigation data. Missing Hiding Spot\n" );
 				error = NAV_CORRUPT_DATA;
+				oiter = e->spotList.erase( oiter );
+				continue;
 			}
+			++oiter;
 		}
 	}
 
