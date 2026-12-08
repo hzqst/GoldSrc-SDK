@@ -701,12 +701,15 @@ CHud::~CHud()
 		m_pHudList = element->pNext;
 		free( element );
 	}
+}
+
+void CHud::FreeSpriteList()
+{
 	if ( m_pSpriteList )
 	{
 		gEngfuncs.COM_FreeFile( m_pSpriteList );
 		m_pSpriteList = NULL;
 	}
-	g_ShellQueue.Update( 99999 );
 }
 
 void CHud::AddHudElem( CHudBase* element )

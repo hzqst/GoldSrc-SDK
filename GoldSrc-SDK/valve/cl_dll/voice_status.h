@@ -145,6 +145,8 @@ public:
 
 	void			FreeBitmaps();
 	void			OnViewportDestroyed(vgui::Panel *viewport);
+	// Release the voice panels and bitmaps while VGUI is still loaded.
+	void			Shutdown();
 
 	void			UpdateServerState(bool bForce);
 

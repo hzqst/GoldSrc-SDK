@@ -147,6 +147,11 @@ CVoiceStatus::CVoiceStatus()
 
 CVoiceStatus::~CVoiceStatus()
 {
+	Shutdown();
+}
+
+void CVoiceStatus::Shutdown()
+{
 	g_pInternalVoiceStatus = NULL;
 	for (auto& button : m_pBanButtons)
 		button = NULL;
@@ -162,6 +167,9 @@ CVoiceStatus::~CVoiceStatus()
 #else
 		delete background;
 #endif
+		m_Labels[i].m_pBackground = NULL;
+		m_Labels[i].m_pLabel = NULL;
+		m_Labels[i].m_pIcon = NULL;
 	}
 	if (m_pLocalLabel)
 		m_pLocalLabel->setParent(NULL);
@@ -170,6 +178,7 @@ CVoiceStatus::~CVoiceStatus()
 #else
 	delete m_pLocalLabel;
 #endif
+	m_pLocalLabel = NULL;
 
 	if(m_pchGameDir)
 	{
@@ -179,6 +188,7 @@ CVoiceStatus::~CVoiceStatus()
 		}
 
 		free(m_pchGameDir);
+		m_pchGameDir = NULL;
 	}
 }
 
