@@ -40,6 +40,9 @@ float g_flStartScaleTime;
 int iPrevRenderState;
 int iRenderStateChanged;
 
+// The gait sequence whose gait frame restarts from 0 when a player enters it.
+static constexpr int s_RestartedGaitSequence = 6;
+
 typedef struct
 {
 	Vector origin;
@@ -284,6 +287,16 @@ void CGameStudioModelRenderer::StudioProcessGait( entity_state_t* player )
 	m_pPlayerInfo->gaitframe -= (int)(m_pPlayerInfo->gaitframe / sequence->numframes) * sequence->numframes;
 	if ( m_pPlayerInfo->gaitframe < 0 )
 		m_pPlayerInfo->gaitframe += sequence->numframes;
+}
+
+// Records the gait sequence the player is drawn with in m_pPlayerInfo, and restarts the gait frame when the player
+// enters s_RestartedGaitSequence. The previous gait sequence is the one this player information holds, so a standalone
+// view, which draws the local player with its own player information, does not restart the real player's gait.
+void CGameStudioModelRenderer::SetPlayerGaitSequence( int gaitsequence )
+{
+	if ( m_pPlayerInfo->gaitsequence != s_RestartedGaitSequence && gaitsequence == s_RestartedGaitSequence )
+		m_pPlayerInfo->gaitframe = 0;
+	m_pPlayerInfo->gaitsequence = gaitsequence;
 }
 
 void CGameStudioModelRenderer::StudioEstimateGait( entity_state_t* player )
@@ -534,7 +547,7 @@ int CGameStudioModelRenderer::_StudioDrawPlayer( int flags, entity_state_t* play
 		vec3_t angles;
 		VectorCopy( m_pCurrentEntity->angles, angles );
 		StudioProcessGait( player );
-		m_pPlayerInfo->gaitsequence = player->gaitsequence;
+		SetPlayerGaitSequence( player->gaitsequence );
 		m_pPlayerInfo = NULL;
 		StudioSetUpTransform( 0 );
 		VectorCopy( angles, m_pCurrentEntity->angles );
@@ -545,7 +558,7 @@ int CGameStudioModelRenderer::_StudioDrawPlayer( int flags, entity_state_t* play
 	m_pPlayerInfo = IEngineStudio.PlayerInfo( m_nPlayerIndex );
 	CalculatePitchBlend( player );
 	CalculateYawBlend( player );
-	m_pPlayerInfo->gaitsequence = 0;
+	SetPlayerGaitSequence( 0 );
 	StudioSetUpTransform( 0 );
 
 transformReady:
@@ -647,13 +660,6 @@ void CGameStudioModelRenderer::StudioSetupBones( void )
 	mstudioseqdesc_t* sequences = (mstudioseqdesc_t*)((byte*)m_pStudioHeader + m_pStudioHeader->seqindex);
 	mstudioseqdesc_t* sequence = sequences + m_pCurrentEntity->curstate.sequence;
 	mstudioanim_t* animation = StudioGetAnim( m_pRenderModel, sequence );
-	if ( m_pPlayerInfo )
-	{
-		int index = m_pCurrentEntity->index - 1;
-		if ( m_nPlayerGaitSequences[index] != 6 && m_pPlayerInfo->gaitsequence == 6 )
-			m_pPlayerInfo->gaitframe = 0;
-		m_nPlayerGaitSequences[index] = m_pPlayerInfo->gaitsequence;
-	}
 	float frame = StudioEstimateFrame( sequence );
 	if ( m_pPlayerInfo && m_pPlayerInfo->gaitsequence == 3 )
 	{
