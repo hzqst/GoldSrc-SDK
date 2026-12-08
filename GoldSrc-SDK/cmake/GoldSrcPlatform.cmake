@@ -29,6 +29,9 @@ set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 set(GOLDSRC_RELEASE_CONFIGS Release RelWithDebInfo MinSizeRel)
 set(GOLDSRC_RELEASE_CONFIG "$<CONFIG:Release,RelWithDebInfo,MinSizeRel>")
 
+# Enable the SDK's Debug-only code on both Windows and Linux.
+add_compile_definitions($<$<CONFIG:Debug>:_DEBUG>)
+
 if(MSVC)
 	# The per-target RUNTIME option selects /MT or /MD; CMake adds the "d" suffix.
 	set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>DLL")
@@ -54,7 +57,6 @@ if(MSVC)
 		_CRT_NONSTDC_NO_WARNINGS
 		_CRT_NONSTDC_NO_DEPRECATE
 		_WINSOCK_DEPRECATED_NO_WARNINGS
-		$<$<CONFIG:Debug>:_DEBUG>
 	)
 	add_compile_options(
 		/MP
