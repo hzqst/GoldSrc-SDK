@@ -967,7 +967,7 @@ void CHostage::IdleThink()
 			if ( m_bRescueMe )
 			{
 				TheBots->OnEvent( EVENT_HOSTAGE_RESCUED, rescuer, this );
-				if ( rules->IsCareer() && rescuer && !rescuer->IsBot() )
+				if ( rules->IsCareer() && rescuer )
 					TheCareerTasks->HandleEvent( EVENT_HOSTAGE_RESCUED, rescuer );
 				pev->deadflag = DEAD_RESPAWNABLE;
 				if ( rescuer )

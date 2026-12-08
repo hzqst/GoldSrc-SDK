@@ -55,6 +55,7 @@ protected:
 	bool			m_rescuer;
 	bool			m_defuser;
 	bool			m_vip;
+	bool			m_botRescue;
 };
 
 class CCareerTaskManager
