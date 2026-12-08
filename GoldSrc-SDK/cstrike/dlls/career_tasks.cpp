@@ -213,7 +213,7 @@ static const TaskInfo taskInfo[] =
 	{ "headshot", EVENT_HEADSHOT, CCareerTask::NewTask },
 	{ "headshotwith", EVENT_HEADSHOT, CCareerTask::NewTask },
 	{ "winfast", EVENT_ROUND_WIN, CCareerTask::NewTask },
-	{ "rescue", EVENT_HOSTAGE_RESCUED, CCareerTask::NewTask },
+	{ "rescuebotandplayer", EVENT_HOSTAGE_RESCUED, CCareerTask::NewTask },
 	{ "rescueall", EVENT_ALL_HOSTAGES_RESCUED, CCareerTask::NewTask },
 	{ "injure", EVENT_PLAYER_TOOK_DAMAGE, CCareerTask::NewTask },
 	{ "injurewith", EVENT_PLAYER_TOOK_DAMAGE, CCareerTask::NewTask },
@@ -242,6 +242,7 @@ CCareerTask::CCareerTask( const char* taskName, GameEventType event, const char*
 	m_rescuer = !strcmp( taskName, "stoprescue" );
 	m_defuser = !strcmp( taskName, "killdefuser" );
 	m_vip = !stricmp( taskName, "killvip" );
+	m_botRescue = !strcmp( taskName, "rescuebotandplayer" );
 
 	if ( event == EVENT_ALL_HOSTAGES_RESCUED )
 	{
@@ -357,6 +358,19 @@ void CCareerTask::OnEvent( GameEventType event, CBasePlayer* pAttacker, CBasePla
 	{
 		if ( ( m_defuser && !pVictim->m_bIsDefusing ) || ( m_vip && !pVictim->m_bIsVIP ) )
 			return;
+		if ( event == EVENT_HOSTAGE_RESCUED )
+		{
+			if ( !pAttacker )
+				return;
+			if ( m_botRescue )
+			{
+				CBasePlayer* pLocalPlayer = UTIL_GetLocalPlayer();
+				if ( !pLocalPlayer || pAttacker->m_iTeam != pLocalPlayer->m_iTeam )
+					return;
+			}
+			else if ( pAttacker->IsBot() )
+				return;
+		}
 		if ( m_rescuer )
 		{
 			int hostages = 0;

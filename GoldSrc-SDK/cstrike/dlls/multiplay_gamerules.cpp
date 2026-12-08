@@ -1924,7 +1924,12 @@ void CHalfLifeMultiplay::QueueCareerRoundEndMenu( float delay, int winner )
 				TheCareerTasks->HandleEvent( EVENT_HOSTAGE_RESCUED, pLeader, NULL );
 			}
 			else if ( pHostage->pev->takedamage == DAMAGE_YES )
+			{
 				++alive;
+				// Only rescuebotandplayer counts it, rescueall still treats the hostage as not rescued
+				if ( pLeader )
+					TheCareerTasks->HandleEvent( EVENT_HOSTAGE_RESCUED, pLeader, NULL );
+			}
 		}
 		if ( !alive && m_iHostagesRescued + followingHumans >= total * 0.5 )
 			TheCareerTasks->HandleEvent( EVENT_ALL_HOSTAGES_RESCUED, NULL, NULL );
