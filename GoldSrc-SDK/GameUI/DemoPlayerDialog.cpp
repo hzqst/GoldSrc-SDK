@@ -42,8 +42,10 @@ CDemoPlayerDialog::CDemoPlayerDialog( vgui2::Panel* parent )
 	m_World = NULL;
 	m_Serial = 4001;	//HACK HACK, assuming we will never load more than 4000 modules
 	m_SystemTime = 0.0;
-	if ( !LoadModules() )
+	m_bModulesLoaded = LoadModules();
+	if ( !m_bModulesLoaded )
 	{
+		// the controls below are not created; CTaskbar deletes the dialog instead of showing it
 		SetVisible( false );
 		return;
 	}
@@ -86,18 +88,19 @@ CDemoPlayerDialog::CDemoPlayerDialog( vgui2::Panel* parent )
 	m_hDemoEventsDialog = new CDemoEventsDialog( this, "DemoEventsDialog", m_Engine, m_DemoPlayer );
 	m_hDemoEventsDialog->AddActionSignalTarget( this );
 	m_hDemoPlayerFileDialog = NULL;
+	m_DemoPlayer->RegisterListener( this );
 }
 
 CDemoPlayerDialog::~CDemoPlayerDialog()
 {
-	if ( m_DemoPlayer )
+	if ( m_bModulesLoaded )
 		m_DemoPlayer->RemoveListener( this );
 }
 
 void CDemoPlayerDialog::OnThink()
 {
 	BaseClass::OnThink();
-	if ( m_DemoPlayer && m_DemoPlayer->IsActive() )
+	if ( m_bModulesLoaded && m_DemoPlayer->IsActive() )
 		Update();
 }
 
@@ -217,7 +220,6 @@ bool CDemoPlayerDialog::LoadModules()
 		return false;
 	}
 
-	m_DemoPlayer->RegisterListener( this );
 	m_World = m_DemoPlayer->GetWorld();
 	if ( !m_World )
 	{
@@ -226,6 +228,11 @@ bool CDemoPlayerDialog::LoadModules()
 	}
 
 	return true;
+}
+
+bool CDemoPlayerDialog::AreModulesLoaded() const
+{
+	return m_bModulesLoaded;
 }
 
 void CDemoPlayerDialog::OnLoadDemo( const char* demoname )
@@ -409,14 +416,18 @@ void CDemoPlayerDialog::OnCommand( const char* command )
 void CDemoPlayerDialog::ApplySchemeSettings( vgui2::IScheme* scheme )
 {
 	BaseClass::ApplySchemeSettings( scheme );
-	m_pButtonLoad->SetImageAtIndex( 0, vgui2::scheme()->GetImage( "Resource\\icon_load", false ), 0 );
-	m_pButtonPlay->SetImageAtIndex( 0, vgui2::scheme()->GetImage( "Resource\\icon_play", false ), 0 );
-	m_pButtonPause->SetImageAtIndex( 0, vgui2::scheme()->GetImage( "Resource\\icon_pause", false ), 0 );
-	m_pButtonStepF->SetImageAtIndex( 0, vgui2::scheme()->GetImage( "Resource\\icon_stepf", false ), 0 );
-	m_pButtonStepB->SetImageAtIndex( 0, vgui2::scheme()->GetImage( "Resource\\icon_stepb", false ), 0 );
-	m_pButtonStart->SetImageAtIndex( 0, vgui2::scheme()->GetImage( "Resource\\icon_start", false ), 0 );
-	m_pButtonEnd->SetImageAtIndex( 0, vgui2::scheme()->GetImage( "Resource\\icon_end", false ), 0 );
-	m_pButtonStop->SetImageAtIndex( 0, vgui2::scheme()->GetImage( "Resource\\icon_stop", false ), 0 );
-	m_pButtonFaster->SetImageAtIndex( 0, vgui2::scheme()->GetImage( "Resource\\icon_faster", false ), 0 );
-	m_pButtonSlower->SetImageAtIndex( 0, vgui2::scheme()->GetImage( "Resource\\icon_slower", false ), 0 );
+	// a scheme reload reaches the dialog even while it is hidden, and without the modules it has no buttons
+	if ( m_bModulesLoaded )
+	{
+		m_pButtonLoad->SetImageAtIndex( 0, vgui2::scheme()->GetImage( "Resource\\icon_load", false ), 0 );
+		m_pButtonPlay->SetImageAtIndex( 0, vgui2::scheme()->GetImage( "Resource\\icon_play", false ), 0 );
+		m_pButtonPause->SetImageAtIndex( 0, vgui2::scheme()->GetImage( "Resource\\icon_pause", false ), 0 );
+		m_pButtonStepF->SetImageAtIndex( 0, vgui2::scheme()->GetImage( "Resource\\icon_stepf", false ), 0 );
+		m_pButtonStepB->SetImageAtIndex( 0, vgui2::scheme()->GetImage( "Resource\\icon_stepb", false ), 0 );
+		m_pButtonStart->SetImageAtIndex( 0, vgui2::scheme()->GetImage( "Resource\\icon_start", false ), 0 );
+		m_pButtonEnd->SetImageAtIndex( 0, vgui2::scheme()->GetImage( "Resource\\icon_end", false ), 0 );
+		m_pButtonStop->SetImageAtIndex( 0, vgui2::scheme()->GetImage( "Resource\\icon_stop", false ), 0 );
+		m_pButtonFaster->SetImageAtIndex( 0, vgui2::scheme()->GetImage( "Resource\\icon_faster", false ), 0 );
+		m_pButtonSlower->SetImageAtIndex( 0, vgui2::scheme()->GetImage( "Resource\\icon_slower", false ), 0 );
+	}
 }

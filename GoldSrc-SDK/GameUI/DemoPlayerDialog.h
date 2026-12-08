@@ -35,6 +35,7 @@ public:
 	CDemoPlayerDialog( vgui2::Panel* parent );
 	~CDemoPlayerDialog() override;
 	MESSAGE_FUNC_CHARPTR( OnLoadDemo, "DemoSelected", demoname );
+	bool AreModulesLoaded() const;	// false: the dialog has no controls and must not be shown
 
 protected:
 	void OnThink() override;
@@ -78,6 +79,7 @@ protected:
 	IDemoPlayer*		m_DemoPlayer;
 	IBaseSystem*		m_System;
 	IWorld*				m_World;
+	bool				m_bModulesLoaded;
 	float				m_NextTimeScale;
 	int					m_lastSliderTime;
 };

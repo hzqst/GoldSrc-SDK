@@ -1200,7 +1200,16 @@ void CTaskbar::OnOpenDemoDialog()
 {
 	if ( !m_hDemoPlayerDialog.Get() )
 	{
-		m_hDemoPlayerDialog = new CDemoPlayerDialog( this );
+		CDemoPlayerDialog* dialog = new CDemoPlayerDialog( this );
+		if ( !dialog->AreModulesLoaded() )
+		{
+			// the engine provides no demo player modules (no system wrapper)
+			dialog->MarkForDeletion();
+			engine->Con_Printf( "viewdemo not available.\n" );
+			return;
+		}
+
+		m_hDemoPlayerDialog = dialog;
 		PositionDialog( m_hDemoPlayerDialog );
 	}
 	m_hDemoPlayerDialog.Get()->Activate();
