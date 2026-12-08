@@ -76,6 +76,13 @@ add_subdirectory(dod)
 add_subdirectory(dmc)
 add_subdirectory(ricochet)
 
+# GNU-unique symbols keep these client modules loaded after dlclose.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+	foreach(client_target IN ITEMS hl_cdll cstrike_cdll czero_cdll)
+		target_compile_options(${client_target} PRIVATE $<$<COMPILE_LANG_AND_ID:CXX,GNU>:-fno-gnu-unique>)
+	endforeach()
+endif()
+
 # Tools
 if(GOLDSRC_BUILD_UTILS)
 	add_subdirectory(utils)
