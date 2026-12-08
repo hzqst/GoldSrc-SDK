@@ -478,7 +478,9 @@ void COptionsSubKeyboard::FillInDefaultBindings()
 		if ( !token[0] )
 			break;
 		char keyname[256];
-		bool keyCopied = UTIL_CopyString( keyname, sizeof( keyname ), token );
+		// Stock kb_def.lst spells the backslash key with two backslashes.
+		const char* defaultKey = !strcmp( token, "\\\\" ) ? "\\" : token;
+		bool keyCopied = UTIL_CopyString( keyname, sizeof( keyname ), defaultKey );
 		data = engine->COM_ParseFile( data, token );
 		if ( !token[0] )
 			break;
