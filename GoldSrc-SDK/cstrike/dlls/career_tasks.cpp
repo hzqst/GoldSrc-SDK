@@ -584,7 +584,7 @@ void CCareerTaskManager::AddTask( const char* taskName, const char* weaponName, 
 		{
 			m_tasks.push_back( pInfo->factory( pInfo->taskName, pInfo->event, weaponName, eventCount,
 				mustLive, crossRounds, m_nextId, isComplete ) );
-			if ( pInfo->event == EVENT_ROUND_WIN && !strcmp( taskName, "winfast" ) )
+			if ( pInfo->event == EVENT_ROUND_WIN && !strcmp( pInfo->taskName, "winfast" ) )
 			{
 				m_taskTime = eventCount;
 				if ( isComplete )
