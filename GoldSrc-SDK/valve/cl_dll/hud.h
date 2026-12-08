@@ -665,6 +665,7 @@ public:
 
 	void Init( void );
 	void VidInit( void );
+	void FreeSpriteList();
 	void Think(void);
 	int Redraw( float flTime, int intermission );
 	int UpdateClientData( client_data_t *cdata, float time );

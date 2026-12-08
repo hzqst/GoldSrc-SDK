@@ -1036,6 +1036,8 @@ void CL_DLLEXPORT HUD_Shutdown( void )
 //	RecClShutdown();
 
 	VGui_Shutdown();
+	GetClientVoiceMgr()->Shutdown();
+	gHUD.FreeSpriteList();
 	ShutdownInput();
 
 #if defined( _TFC )

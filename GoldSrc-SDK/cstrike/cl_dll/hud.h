@@ -713,6 +713,7 @@ public:
 	int GetSpriteIndex( const char* name );
 	void Init();
 	void VidInit();
+	void FreeSpriteList();
 	void Think();
 	int Redraw( float time, int intermission );
 	int UpdateClientData( client_data_t* data, float time );
