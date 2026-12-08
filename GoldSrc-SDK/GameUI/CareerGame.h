@@ -117,6 +117,11 @@ public:
 	void AddSavedCvar( const char* cvarName, const char* cvarVal, bool wait );
 	void FinishMatchStart();
 	void SendMatchCommand();
+	// The match the career menus started; a career started from the console is not one
+	bool IsMenuMatch() const { return m_isMenuMatch; }
+	void OnLevelLoadingStarted( const char* levelName );
+	void OnConnectToServer();
+	void OnDisconnectFromServer();
 	void SetBotPoolSliderPosition( int position );
 	int GetBotPoolSliderPosition();
 	void SetRoundTimeLength( int length ) { m_roundTimeLength = length; }
@@ -210,6 +215,10 @@ private:
 	bool				m_initDone;
 	// Set once the bots of the match are queued; a restart rebuilds them on the server
 	bool				m_rosterSent;
+	// Set by SendMatchCommand until the match connects; the disconnects on the way keep it
+	bool				m_matchStartPending;
+	// Set when the match the menus started loads, cleared on disconnect; a restart keeps it
+	bool				m_isMenuMatch;
 	int					m_botPoolSliderPosition;
 	int					m_matchNumWins;
 	int					m_matchWinBy;

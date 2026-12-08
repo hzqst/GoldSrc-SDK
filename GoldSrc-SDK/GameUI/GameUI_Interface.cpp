@@ -501,7 +501,11 @@ void CGameUI::OnDisconnectFromServer( int failureCode, const char* username )
 
 void CGameUI::ConnectToServer( const char* game, int address, int port )
 {
-	if ( TheCareerGame && TheCareerGame->IsPlayingMatch() )
+	if ( TheCareerGame )
+		TheCareerGame->OnConnectToServer();
+	// A career started from the console, or one left over from an earlier match, connects like
+	// any other game instead of resuming a match the GameUI never set up
+	if ( TheCareerGame && TheCareerGame->IsMenuMatch() )
 	{
 		baseuifuncs->ActivateGameUI();
 		StartProgressBar( "CareerPause", 1 );
@@ -565,6 +569,8 @@ void CGameUI::LoadingStarted( const char* resourceType, const char* resourceName
 {
 	KeyValues* message = new KeyValues( "LoadingStarted", "type", resourceType, "name", resourceName );
 	g_VModuleLoader.PostMessageToAllModules( message );
+	if ( TheCareerGame && !stricmp( resourceType, "level" ) )
+		TheCareerGame->OnLevelLoadingStarted( resourceName );
 	staticPanel->SetBackgroundRenderState( !stricmp( resourceType, "transition" ) ?
 			CBasePanel::BACKGROUND_LOADINGTRANSITION : CBasePanel::BACKGROUND_LOADING );
 }
@@ -586,6 +592,8 @@ void CGameUI::LoadingFinished( const char* resourceType, const char* resourceNam
 //-----------------------------------------------------------------------------
 void CGameUI::DisconnectFromServer()
 {
+	if ( TheCareerGame )
+		TheCareerGame->OnDisconnectFromServer();
 	ActivateGameUI();
 	m_iGameIP = 0;
 	m_iGamePort = 0;
