@@ -37,6 +37,9 @@ int __MsgFunc_CZCareer( const char*, int size, void* buffer )
 {
 	BEGIN_READ( buffer, size );
 	const char* message = READ_STRING();
+	// Only the match the career menus started records its results and tasks in the profile
+	if ( !TheCareerGame->IsMenuMatch() )
+		return 1;
 	if ( !strcmp( message, "START" ) )
 	{
 		TheCareerGame->StartMatch();
@@ -290,6 +293,8 @@ CCareerGame::CCareerGame()
 	m_pLastMap = NULL;
 	m_initDone = false;
 	m_rosterSent = false;
+	m_matchStartPending = false;
+	m_isMenuMatch = false;
 	m_lastMapName[0] = 0;
 	m_reputationPoints = 0;
 	m_reputationPointsFlashed = 0;
@@ -622,6 +627,24 @@ void CCareerGame::FinishMatchStart()
 	}
 }
 
+void CCareerGame::OnLevelLoadingStarted( const char* levelName )
+{
+	// The career command loads the level on the server, then again on the client after connect
+	// local disconnects; the career messages of the match arrive before the connection completes
+	if ( m_matchStartPending )
+		m_isMenuMatch = IsPlayingMatch() && m_pLastMap && levelName && !stricmp( levelName, m_lastMapName );
+}
+
+void CCareerGame::OnConnectToServer()
+{
+	m_matchStartPending = false;
+}
+
+void CCareerGame::OnDisconnectFromServer()
+{
+	m_isMenuMatch = false;
+}
+
 void CCareerGame::SetBotPoolSliderPosition( int position )
 {
 	m_botPoolSliderPosition = position;
@@ -657,6 +680,7 @@ void CCareerGame::SendMatchCommand()
 			"hostname \"%s\"\ncd fadeout\ncareer %s\n",
 			(int)maxPlayers, password, "Counter-Strike: Condition Zero", m_lastMapName ) )
 		return;
+	m_matchStartPending = true;
 	engine->pfnClientCmd( command );
 	engine->pfnClientCmd( "wait\nwait\n" );
 
