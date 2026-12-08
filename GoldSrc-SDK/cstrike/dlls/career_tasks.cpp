@@ -30,6 +30,10 @@ struct CareerBotDefinition
 {
 	std::string profile;
 	BotProfileTeamType team;
+	// Appearance menu slot, 0 for a custom skin or a model without a slot
+	int appearance;
+	// Custom skin indices change when the profiles are reloaded, so the skin is kept by name
+	std::string customSkin;
 };
 
 struct CareerSetting
@@ -63,6 +67,21 @@ bool IsRestartSessionMap()
 {
 	return restartSession.pending && UTIL_IsGame( "czero" ) && g_engfuncs.pfnIsCareerMatch()
 		&& restartSession.map == STRING( gpGlobals->mapname );
+}
+
+// Maps the model of a player back to the slot HandleMenu_ChooseAppearance takes for its team
+int GetAppearanceSlot( const CBasePlayer* player )
+{
+	static const ModelName terroristSlots[] = { MODEL_TERROR, MODEL_LEET, MODEL_ARCTIC, MODEL_GUERILLA, MODEL_MILITIA };
+	static const ModelName ctSlots[] = { MODEL_URBAN, MODEL_GSG9, MODEL_SAS, MODEL_GIGN, MODEL_SPETSNAZ };
+	static_assert( ARRAYSIZE( terroristSlots ) == ARRAYSIZE( ctSlots ), "Both teams offer the same appearance slots" );
+	const ModelName* slots = player->m_iTeam == CT ? ctSlots : terroristSlots;
+	for ( int i = 0; i < static_cast<int>( ARRAYSIZE( ctSlots ) ); ++i )
+	{
+		if ( slots[i] == player->m_iModelName )
+			return i + 1;
+	}
+	return 0;
 }
 }
 
@@ -100,8 +119,12 @@ void CareerSessionPrepareForReset()
 		if ( !player || !player->IsBot() || ( player->m_iTeam != CT && player->m_iTeam != TERRORIST ) )
 			continue;
 		const BotProfile* profile = static_cast<CBot*>( player )->GetProfile();
-		if ( profile )
-			restartSession.bots.push_back( { profile->GetName(), player->m_iTeam == CT ? BOT_TEAM_CT : BOT_TEAM_T } );
+		if ( !profile )
+			continue;
+		// Keep the appearance the bot wears, the profile would draw a random skin again
+		const char* customSkin = TheBotProfiles->GetCustomSkin( player->m_iModelName );
+		restartSession.bots.push_back( { profile->GetName(), player->m_iTeam == CT ? BOT_TEAM_CT : BOT_TEAM_T,
+			GetAppearanceSlot( player ), customSkin ? customSkin : "" } );
 	}
 }
 
@@ -153,7 +176,14 @@ void CareerSessionRestoreBots()
 	for ( const CareerBotDefinition& bot : restartSession.bots )
 	{
 		const BotProfile* profile = TheBotProfiles->GetProfile( bot.profile.c_str(), bot.team );
-		if ( profile && TheCSBots()->AddBot( profile, bot.team ) )
+		int appearance = bot.appearance;
+		if ( !bot.customSkin.empty() )
+		{
+			appearance = TheBotProfiles->GetCustomSkinIndex( bot.customSkin.c_str() );
+			if ( !appearance )
+				ALERT( at_console, "Could not restore custom skin %s of Career bot %s\n", bot.customSkin.c_str(), bot.profile.c_str() );
+		}
+		if ( profile && TheCSBots()->AddBot( profile, bot.team, appearance ) )
 			++restored;
 		else
 			ALERT( at_console, "Could not restore Career bot %s\n", bot.profile.c_str() );
