@@ -64,7 +64,8 @@ public:
 	float GetRadioMessageInterval( GameEventType event, int team ) const;
 	void SetRadioMessageTimestamp( GameEventType event, int team );
 	void ResetRadioMessageTimestamps();
-	bool AddBot( const BotProfile* profile, BotProfileTeamType team );
+	// A nonzero appearance replaces the skin of the profile
+	bool AddBot( const BotProfile* profile, BotProfileTeamType team, int appearance = 0 );
 	bool BotAddCommand( BotProfileTeamType team, bool isFromConsole );
 	void MaintainBotQuota();
 	void MonitorBotCVars();

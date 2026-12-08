@@ -480,7 +480,7 @@ bool CCSBotManager::BotAddCommand( BotProfileTeamType team, bool isFromConsole )
 	return true;
 }
 
-bool CCSBotManager::AddBot( const BotProfile* profile, BotProfileTeamType requestedTeam )
+bool CCSBotManager::AddBot( const BotProfile* profile, BotProfileTeamType requestedTeam, int appearance )
 {
 	if ( !UTIL_IsGame( "czero" ) )
 		return false;
@@ -518,7 +518,7 @@ bool CCSBotManager::AddBot( const BotProfile* profile, BotProfileTeamType reques
 	bot->m_iJoiningState = PICKINGTEAM;
 	if ( HandleMenu_ChooseTeam( bot, team ) )
 	{
-		int skin = profile->GetSkin();
+		int skin = appearance ? appearance : profile->GetSkin();
 		HandleMenu_ChooseAppearance( bot, skin == 0 ? 6 : skin );
 		if ( IS_DEDICATED_SERVER() )
 			UTIL_DPrintf( "Added bot %s to server\n", STRING( bot->pev->netname ) );
