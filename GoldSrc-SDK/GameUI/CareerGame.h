@@ -185,6 +185,7 @@ protected:
 
 private:
 	void ExecuteProfileConfig();
+	void SendMatchRoster();
 
 	CCareerProfileData*	m_currentProfile;
 	BufferWriter*		m_writer;
@@ -207,6 +208,8 @@ private:
 	int					m_freezeTime;
 	int					m_isCT;
 	bool				m_initDone;
+	// Set once the bots of the match are queued; a restart rebuilds them on the server
+	bool				m_rosterSent;
 	int					m_botPoolSliderPosition;
 	int					m_matchNumWins;
 	int					m_matchWinBy;

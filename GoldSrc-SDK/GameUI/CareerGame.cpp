@@ -289,6 +289,7 @@ CCareerGame::CCareerGame()
 {
 	m_pLastMap = NULL;
 	m_initDone = false;
+	m_rosterSent = false;
 	m_lastMapName[0] = 0;
 	m_reputationPoints = 0;
 	m_reputationPointsFlashed = 0;
@@ -574,7 +575,7 @@ static bool FormatAddTaskCommand( char* buffer, size_t bufferSize, const char* n
 			name, weapon, repeat, (int)survive, (int)inARow, (int)complete );
 }
 
-void CCareerGame::FinishMatchStart()
+void CCareerGame::SendMatchRoster()
 {
 	CCareerMap* map = m_pLastMap;
 	unsigned int count = map->GetCurrentEnemyCount();
@@ -597,9 +598,21 @@ void CCareerGame::FinishMatchStart()
 				engine->pfnClientCmd( command );
 		}
 	}
+}
+
+void CCareerGame::FinishMatchStart()
+{
+	// Every connection of the match lands here, a restart included: the server restores the
+	// roster itself, but the map commands run again because the server state was rebuilt
+	if ( !m_rosterSent )
+	{
+		SendMatchRoster();
+		m_rosterSent = true;
+	}
 	const char* extra = m_pLastMap->GetExtraInitialization();
 	if ( extra )
 	{
+		char command[1024];
 #ifdef _WIN32
 		_snprintf( command, sizeof( command ), "wait\nwait\n%s\n", extra );
 #else
@@ -624,6 +637,8 @@ void CCareerGame::SendMatchCommand()
 	// The map name goes into the career command unquoted
 	if ( !m_pLastMap || !TheCareerDefinitions->GetActiveCareerDefinition() || !UTIL_IsUnquotedCommandArgument( m_lastMapName ) )
 		return;
+	// A new match queues its bots on the first connection
+	m_rosterSent = false;
 	char password[9];
 	for ( int i = 0; i < (int)sizeof( password ) - 1; ++i )
 		password[i] = (char)( '0' + RandomLong( 0, 9 ) );
