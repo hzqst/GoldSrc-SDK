@@ -979,10 +979,9 @@ void CGrenade::C4Think()
 		MESSAGE_BEGIN( MSG_ALL, gmsgBombPickup );
 		MESSAGE_END();
 		g_pGameRules->m_bBombDropped = false;
-		if ( pev->waterlevel )
-			UTIL_Remove( this );
-		else
-			SetThink( &CGrenade::Detonate2 );
+		// The original removes a C4 in water without exploding, so it deals no damage and the round
+		// only ends when the round time runs out. Detonate it in water too (#96).
+		SetThink( &CGrenade::Detonate2 );
 	}
 	if ( !m_bStartDefuse )
 		return;
