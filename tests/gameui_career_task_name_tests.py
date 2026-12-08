@@ -126,8 +126,15 @@ static void LongTaskNamesUseTheWholeBuffer() {
  puts("PASS: task names of 400 characters are kept whole, also in a row or surviving, and longer names are cut to 511");
 }
 
+static void TaskRepeatIsPositive() {
+ assert(1 == CCareerUITask("kill ak47").m_repeat);
+ assert(1 == CCareerUITask("-3 kill ak47").m_repeat);
+ assert(3 == CCareerUITask("3 kill ak47").m_repeat);
+}
+
 int main() {
  LongTaskNamesUseTheWholeBuffer();
+ TaskRepeatIsPositive();
 }
 '''
 

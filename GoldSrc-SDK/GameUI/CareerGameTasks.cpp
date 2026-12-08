@@ -18,9 +18,11 @@
 
 CCareerUITask::CCareerUITask( const char* taskName )
 {
+	// Keep in sync with s_minTaskEventCount in cstrike/dlls/career_tasks.cpp.
+	constexpr int minTaskRepeat = 1;
 	strncpy( m_name, taskName, sizeof( m_name ) );
 	m_name[sizeof( m_name ) - 1] = 0;
-	m_repeat = 1;
+	m_repeat = minTaskRepeat;
 	m_survive = false;
 	m_inarow = false;
 	m_isWinFast = false;
@@ -50,7 +52,7 @@ CCareerUITask::CCareerUITask( const char* taskName )
 			int repeat = atoi( token );
 			if ( repeat )
 			{
-				m_repeat = repeat;
+				m_repeat = repeat < minTaskRepeat ? minTaskRepeat : repeat;
 			}
 			else if ( !m_name[0] )
 			{
