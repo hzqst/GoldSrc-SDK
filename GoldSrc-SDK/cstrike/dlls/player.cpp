@@ -4888,7 +4888,7 @@ void CBasePlayer::Killed(entvars_t *pevAttacker, int iGib)
 			{
 				CBasePlayer *pPlayer = (CBasePlayer *)UTIL_PlayerByIndex(i);
 				if (pPlayer && !pPlayer->IsBot() && pevAttacker == pPlayer->pev && m_iTeam != pPlayer->m_iTeam)
-					TheCareerTasks->HandleEnemyKill(wasBlind, GetWeaponName(g_pevLastInflictor, pevAttacker), m_bHeadshotKilled, killerHasShield, this, pPlayer);
+					TheCareerTasks->HandleEnemyKill(wasBlind, GetWeaponName(g_pevLastInflictor, pevAttacker), m_bHeadshotKilled, killerHasShield, pPlayer, this);
 			}
 		}
 	}
