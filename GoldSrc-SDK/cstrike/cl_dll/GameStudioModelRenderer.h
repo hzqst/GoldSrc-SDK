@@ -47,7 +47,8 @@ public:
 	bool GetPlayerBoneWorldPosition( BoneIndex bone, Vector& position );
 
 private:
-	int m_nPlayerGaitSequences[32];
+	void SetPlayerGaitSequence( int gaitsequence );
+
 	bool m_bLocal;
 	int m_boneIndexCache[BONE_MAX];
 	bool m_isBoneCacheValid;
