@@ -889,6 +889,15 @@ void Host_ClearSaveDirectory()
 	Sys_FindClose();
 }
 
+// Stop the change before entity loading can use a world that failed to spawn.
+static void Host_EndFailedLevelChange()
+{
+	Host_ClearMemory( TRUE );
+	SCR_EndLoadingPlaque();
+	if ( !g_bIsDedicatedServer )
+		Cbuf_AddText( "\ndisconnect\n" );
+}
+
 /*
 ==================
 Host_Restart_f
@@ -913,7 +922,11 @@ void Host_Restart_f()
 	name[sizeof( name ) - 1] = '\0';
 
 	SV_ServerShutdown();
-	SV_SpawnServer( FALSE, name, NULL );
+	if ( !SV_SpawnServer( FALSE, name, NULL ) )
+	{
+		Host_EndFailedLevelChange();
+		return;
+	}
 	SV_LoadEntities();
 	SV_ActivateServer( 1 );
 }
@@ -1399,7 +1412,11 @@ void Host_Reload_f()
 	pSaveName = Host_FindRecentSave( name, sizeof( name ) );
 	if ( !pSaveName || !Host_Load( pSaveName ) )
 	{
-		SV_SpawnServer( FALSE, gHostMap.string, NULL );
+		if ( !SV_SpawnServer( FALSE, gHostMap.string, NULL ) )
+		{
+			Host_EndFailedLevelChange();
+			return;
+		}
 		SV_LoadEntities();
 		SV_ActivateServer( 1 );
 	}
@@ -3183,7 +3200,12 @@ void Host_Changelevel2_f()
 	FS_LogLevelLoadStarted( level );
 
 	if ( !SV_SpawnServer( FALSE, level, startspot ) )
-		Sys_Error( "Host_Changelevel2: Couldn't load map %s\n", level );
+	{
+		Con_Printf( "Host_Changelevel2: Couldn't load map %s\n", level );
+		giActive = DLL_ACTIVE;
+		Host_EndFailedLevelChange();
+		return;
+	}
 
 	// try to restore the new level
 	restored = LoadGamestate( level, 0 );
@@ -3194,10 +3216,8 @@ void Host_Changelevel2_f()
 	if ( !adjacentLoaded )
 	{
 		Host_ShutdownServer( FALSE );
-		Host_ClearMemory( TRUE );
 		giActive = DLL_ACTIVE;
-		SCR_EndLoadingPlaque();
-		Cbuf_AddText( "\ndisconnect\n" );
+		Host_EndFailedLevelChange();
 		return;
 	}
 
@@ -3258,7 +3278,11 @@ void Host_Changelevel_f()
 	S_StopAllSounds( TRUE );
 	SV_InactivateClients();
 	SV_ServerShutdown();
-	SV_SpawnServer( FALSE, level, startspot );
+	if ( !SV_SpawnServer( FALSE, level, startspot ) )
+	{
+		Host_EndFailedLevelChange();
+		return;
+	}
 	SV_LoadEntities();
 	SV_ActivateServer( 1 );
 }
