@@ -1146,8 +1146,16 @@ void PF_MessageEnd_I()
 	}
 
 	pBuffer = WriteDest_Parm( gMsgDest );
-	if ( gMsgDest == MSG_BROADCAST && gMsgBuffer.cursize + pBuffer->cursize > pBuffer->maxsize )
-		return;
+	if ( gMsgDest == MSG_BROADCAST )
+	{
+		const int lengthBytes = MsgIsVarLength ? sizeof( byte ) : 0;
+		const int messageSize = sizeof( byte ) + lengthBytes + gMsgBuffer.cursize;
+		if ( !SZ_HasSpace( pBuffer, messageSize ) )
+		{
+			Con_DPrintf( "Ignoring broadcast message %d, would overflow server datagram\n", gMsgType );
+			return;
+		}
+	}
 
 	if ( !pBuffer->data )
 		return;
