@@ -1,5 +1,6 @@
 """Regression tests for engine save/restore failure recovery, DirectoryExtract, EntityPatchWrite,
 LoadAdjacentEntities, CL_Save, Host_Changelevel2_f, and Host_Map (ported from HLND2T PR #1691).
+Also covers refused-world recovery for changelevel/changelevel2/restart/reload (HLND2T #2271/#2380).
 
 Run: python -I tests/engine_save_recovery_tests.py
 """
@@ -70,6 +71,7 @@ HARNESS = r'''
 #define DLL_TRANS 2
 #define ca_dedicated 0
 #define ca_active 1
+#define ca_disconnected 2
 #define src_command 0
 
 typedef float vec_t;
@@ -307,11 +309,17 @@ static struct {
 } sv_newunit;
 
 static struct {
+    char* string = const_cast<char*>("c1a0b");
+} gHostMap;
+
+static struct {
     float time = 0.0f;
     SAVERESTOREDATA* pSaveData = NULL;
 } gGlobalVariables;
 
 static int giActive = DLL_ACTIVE;
+static int cmd_source = src_command;
+static qboolean g_bIsDedicatedServer = FALSE;
 static int key_dest = 0;
 static const int key_game = 1;
 static const char* com_empty_string = "";
@@ -324,6 +332,13 @@ static int g_shutdownServerCalls = 0;
 static int g_clearMemoryCalls = 0;
 static int g_clearSaveDirCalls = 0;
 static int g_activateServerCalls = 0;
+static int g_spawnServerCalls = 0;
+static int g_loadEntitiesCalls = 0;
+static int g_loadGamestateCalls = 0;
+static int g_saveWriteExitCalls = 0;
+static bool g_recentSaveAvailable = false;
+static bool g_loadSaveResult = false;
+static bool g_mapValid = true;
 static std::vector<std::string> g_cbufCommands;
 static std::vector<std::string> g_execCommands;
 static std::vector<std::string> g_cmdArgs;
@@ -334,11 +349,18 @@ static void SCR_BeginLoadingPlaque(qboolean) { ++g_loadingPlaqueBegins; }
 static void SCR_EndLoadingPlaque() { ++g_loadingPlaqueEnds; }
 static void S_StopAllSounds(qboolean) {}
 static void Host_ShutdownServer(qboolean) { ++g_shutdownServerCalls; }
-static void Host_ClearMemory(qboolean) { ++g_clearMemoryCalls; }
+static void Host_ClearMemory(qboolean quiet) {
+    assert(TRUE == quiet);
+    ++g_clearMemoryCalls;
+    sv.active = sv.paused = sv.loadgame = FALSE;
+}
 static void Host_ClearSaveDirectory() { ++g_clearSaveDirCalls; }
 static void Host_ClearGameState() {}
 static void SV_InactivateClients() {}
-static void SV_ServerShutdown() {}
+static void SV_ServerShutdown() {
+    g_cbufCommands.push_back(std::string("exec maps/") + sv.name + "_unload.cfg\n");
+    sv.active = FALSE;
+}
 static void FS_LogLevelLoadStarted(const char*) {}
 static void ContinueLoadingProgressBar(const char*, int, float) {}
 static void Steam_UpdateRichPresence() {}
@@ -348,13 +370,26 @@ static void Cmd_ExecuteString(const char* cmd, int) { g_execCommands.push_back(c
 static bool g_spawnServerResult = true;
 static bool g_loadGamestateResult = false;
 static bool g_activateLeavesActive = true;
-static qboolean SV_SpawnServer(qboolean, const char*, const char*) { return g_spawnServerResult ? TRUE : FALSE; }
-static void SV_LoadEntities() {}
+static qboolean SV_SpawnServer(qboolean, const char* map, const char*) {
+    ++g_spawnServerCalls;
+    g_cbufCommands.push_back(std::string("exec maps/") + map + "_load.cfg\n");
+    sv.active = FALSE;
+    return g_spawnServerResult ? TRUE : FALSE;
+}
+static void SV_LoadEntities() { ++g_loadEntitiesCalls; }
 static void SV_ActivateServer(int) {
     ++g_activateServerCalls;
     sv.active = g_activateLeavesActive ? TRUE : FALSE;
 }
-static int LoadGamestate(const char*, int) { return g_loadGamestateResult ? 1 : 0; }
+static int LoadGamestate(const char*, int) { ++g_loadGamestateCalls; return g_loadGamestateResult ? 1 : 0; }
+static const char* Host_FindRecentSave(char* name, int size) {
+    assert(size > 0);
+    strncpy(name, "recent.sav", size - 1);
+    name[size - 1] = '\0';
+    return g_recentSaveAvailable ? name : NULL;
+}
+static int Host_Load(const char*) { return g_loadSaveResult ? 1 : 0; }
+static int PF_IsMapValid_I(char*) { return g_mapValid ? 1 : 0; }
 
 static std::vector<std::string> g_adjacentMaps;
 static std::map<std::string, int> g_movedPerMap;
@@ -410,7 +445,7 @@ static void SaveExit(SAVERESTOREDATA* sd) {
     delete sd;
     gGlobalVariables.pSaveData = NULL;
 }
-static void SaveWriteExit(SAVERESTOREDATA* sd) { SaveExit(sd); }
+static void SaveWriteExit(SAVERESTOREDATA* sd) { ++g_saveWriteExitCalls; SaveExit(sd); }
 static void LandmarkOrigin(SAVERESTOREDATA*, vec_t* out, const char*) { out[0] = out[1] = out[2] = 0.0f; }
 static int CreateEntityList(SAVERESTOREDATA* sd, int) {
     auto it = g_movedPerMap.find(sd->szCurrentMapName);
@@ -440,6 +475,15 @@ static void ResetMocks() {
     g_clearMemoryCalls = 0;
     g_clearSaveDirCalls = 0;
     g_activateServerCalls = 0;
+    g_spawnServerCalls = 0;
+    g_loadEntitiesCalls = 0;
+    g_loadGamestateCalls = 0;
+    g_saveWriteExitCalls = 0;
+    g_recentSaveAvailable = false;
+    g_loadSaveResult = false;
+    g_mapValid = true;
+    cmd_source = src_command;
+    g_bIsDedicatedServer = FALSE;
     g_cbufCommands.clear();
     g_execCommands.clear();
     g_cmdArgs.clear();
@@ -460,6 +504,13 @@ static void ResetMocks() {
     cls.demoplayback = FALSE;
     sv_newunit.value = 0.0f;
     giActive = DLL_ACTIVE;
+}
+
+static void RunLevelChange(const std::string& command) {
+    if (command == "changelevel") Host_Changelevel_f();
+    else if (command == "changelevel2") Host_Changelevel2_f();
+    else if (command == "restart") Host_Restart_f();
+    else Host_Reload_f();
 }
 
 int main() {
@@ -602,9 +653,11 @@ int main() {
     }
 
     // 6. Host_Changelevel2_f: LoadAdjacentEntities failure aborts cleanly without clearing save dir or activating server
-    {
+    for (bool dedicated : {false, true}) {
         ResetMocks();
         g_cmdArgs = {"changelevel2", "c1a0b", "lm1"};
+        g_bIsDedicatedServer = dedicated;
+        cls.state = dedicated ? ca_dedicated : ca_active;
         strcpy(sv.name, "c1a0b");
         sv_newunit.value = 1.0f;
         g_adjacentMaps = {"c1a0b"};
@@ -619,7 +672,10 @@ int main() {
         assert(g_clearMemoryCalls == 1);
         assert(giActive == DLL_ACTIVE);
         assert(g_loadingPlaqueEnds == 1);
-        assert(!g_cbufCommands.empty() && g_cbufCommands.back() == "\ndisconnect\n");
+        std::vector<std::string> expected{
+            "exec maps/c1a0b_unload.cfg\n", "exec maps/c1a0b_load.cfg\n"};
+        if (!dedicated) expected.push_back("\ndisconnect\n");
+        assert(expected == g_cbufCommands);
     }
 
     // 7. Host_Map in loadGame mode returns false and ends loading plaque when SV_ActivateServer leaves !sv.active
@@ -635,7 +691,93 @@ int main() {
         assert(g_execCommands.empty());
     }
 
-    puts("PASS: engine save/restore failure recovery, DirectoryExtract, EntityPatchWrite, LoadAdjacentEntities, CL_Save, Host_Changelevel2_f, and Host_Map");
+    // 8. Refused worlds stop all four commands, clean up once and permit a later map.
+    for (bool dedicated : {false, true}) {
+        for (const std::string command : {"changelevel", "changelevel2", "restart", "reload"}) {
+            for (bool recentSave : {false, true}) {
+                if (recentSave && command != "reload") continue;
+                ResetMocks();
+                g_bIsDedicatedServer = dedicated;
+                cls.state = dedicated ? ca_dedicated : ca_active;
+                g_cmdArgs = {command, "new_map", "landmark"};
+                g_spawnServerResult = false;
+                g_recentSaveAvailable = recentSave;
+                g_cbufCommands = {"echo queued\n"};
+                const std::string map = command == "restart" ? sv.name : "new_map";
+                gHostMap.string = const_cast<char*>("new_map");
+                RunLevelChange(command);
+                assert(1 == g_spawnServerCalls);
+                assert(0 == g_loadEntitiesCalls);
+                assert(0 == g_loadGamestateCalls);
+                assert(0 == g_activateServerCalls);
+                assert(1 == g_clearMemoryCalls);
+                assert(1 == g_loadingPlaqueEnds);
+                assert(!sv.active && !sv.paused && !sv.loadgame);
+                assert(DLL_ACTIVE == giActive);
+                assert(0 == g_clearSaveDirCalls);
+                assert((command == "changelevel2" ? 1 : 0) == g_saveWriteExitCalls);
+                std::vector<std::string> expected{
+                    "echo queued\n", "exec maps/c1a0b_unload.cfg\n", "exec maps/" + map + "_load.cfg\n"};
+                if (!dedicated) expected.push_back("\ndisconnect\n");
+                assert(expected == g_cbufCommands);
+
+                // Failure returns normally: the same host can start a valid map.
+                g_spawnServerResult = true;
+                g_cbufCommands.clear();
+                cls.state = dedicated ? ca_dedicated : ca_disconnected;
+                char mapCommand[] = "map valid_map\n";
+                char validMap[] = "valid_map";
+                assert(Host_Map(FALSE, mapCommand, validMap, FALSE));
+                assert(sv.active);
+                assert(1 == g_loadEntitiesCalls);
+                assert(1 == g_activateServerCalls);
+                assert(1 == g_clearMemoryCalls);
+            }
+        }
+    }
+
+    // 9. Successful level changes retain their entity loading and activation paths.
+    for (bool dedicated : {false, true}) {
+        for (const std::string command : {"changelevel", "changelevel2", "restart", "reload"}) {
+            ResetMocks();
+            g_bIsDedicatedServer = dedicated;
+            cls.state = dedicated ? ca_dedicated : ca_active;
+            g_cmdArgs = {command, "new_map", "landmark"};
+            RunLevelChange(command);
+            assert(1 == g_spawnServerCalls);
+            assert(1 == g_loadEntitiesCalls);
+            assert(1 == g_activateServerCalls);
+            assert(0 == g_clearMemoryCalls);
+            assert(0 == g_loadingPlaqueEnds);
+            assert(sv.active);
+            for (const auto& queued : g_cbufCommands) assert("\ndisconnect\n" != queued);
+        }
+    }
+
+    // 10. Rejected commands and a successful save reload do not invoke failed-world cleanup.
+    ResetMocks();
+    g_cmdArgs = {"changelevel", "missing_map"};
+    g_mapValid = false;
+    Host_Changelevel_f();
+    assert(0 == g_spawnServerCalls && 0 == g_clearMemoryCalls && 0 == g_loadingPlaqueEnds);
+    for (const std::string command : {"restart", "reload"}) {
+        ResetMocks();
+        cmd_source = src_command + 1;
+        RunLevelChange(command);
+        assert(0 == g_spawnServerCalls && 0 == g_clearMemoryCalls && 0 == g_loadingPlaqueEnds);
+    }
+    ResetMocks();
+    g_saveGamestateSucceeds = false;
+    g_cmdArgs = {"changelevel2", "new_map"};
+    Host_Changelevel2_f();
+    assert(DLL_ACTIVE == giActive && 1 == g_loadingPlaqueEnds);
+    assert(0 == g_spawnServerCalls && 0 == g_clearMemoryCalls && 0 == g_saveWriteExitCalls);
+    ResetMocks();
+    g_recentSaveAvailable = g_loadSaveResult = true;
+    Host_Reload_f();
+    assert(0 == g_spawnServerCalls && 0 == g_clearMemoryCalls && 0 == g_loadingPlaqueEnds);
+
+    puts("PASS: save/restore recovery and refused-world recovery for all four level change commands");
     return 0;
 }
 '''
@@ -644,12 +786,16 @@ int main() {
 def main():
     source = HOST_CMD.read_text(encoding='latin-1')
     extracted = '\n\n'.join([
+        extract_function(source, 'static void Host_EndFailedLevelChange('),
         extract_function(source, 'bool FileCopy('),
         extract_function(source, 'void EntityPatchRead('),
         extract_function(source, 'static bool Host_Map('),
         extract_function(source, 'bool EntityPatchWrite('),
         extract_function(source, 'bool LoadAdjacentEntities('),
         extract_function(source, 'bool CL_Save('),
+        extract_function(source, 'void Host_Changelevel_f('),
+        extract_function(source, 'void Host_Restart_f('),
+        extract_function(source, 'void Host_Reload_f('),
         extract_function(source, 'void Host_Changelevel2_f('),
         extract_function(source, 'bool DirectoryExtract('),
     ])
