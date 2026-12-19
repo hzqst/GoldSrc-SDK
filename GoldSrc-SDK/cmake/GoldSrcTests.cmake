@@ -67,6 +67,7 @@ foreach(name IN ITEMS
 		cstrike_buypreset_editmenu
 		cstrike_entity_classname_hash
 		cstrike_knife_null_hit
+		cstrike_multimanager_restart
 		cstrike_scoreboard_columns
 		cstrike_select_next_item
 		cxx_toolchain

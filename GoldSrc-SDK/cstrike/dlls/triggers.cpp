@@ -279,6 +279,8 @@ public:
 	int		m_iTargetName	[ MAX_MULTI_TARGETS ];// list if indexes into global string array
 	float	m_flTargetDelay [ MAX_MULTI_TARGETS ];// delay (in seconds) from time of manager fire to target fire
 private:
+	bool	m_bRestarting = false;
+
 	inline BOOL IsClone( void ) { return (pev->spawnflags & SF_MULTIMAN_CLONE) ? TRUE : FALSE; }
 	inline BOOL ShouldClone( void )
 	{
@@ -441,6 +443,11 @@ void CMultiManager :: ManagerUse ( CBaseEntity *pActivator, CBaseEntity *pCaller
 
 void CMultiManager::Restart( void )
 {
+	// Delayed targets can form loops; restart follows their targets synchronously.
+	if ( m_bRestarting )
+		return;
+	m_bRestarting = true;
+
 	edict_t* pentTarget = NULL;
 	for ( int i = 0; i < m_cTargets; i++ )
 	{
@@ -457,6 +464,7 @@ void CMultiManager::Restart( void )
 				pTarget->Restart();
 		}
 	}
+	m_bRestarting = false;
 	SetThink( NULL );
 	if ( IsClone() )
 		UTIL_Remove( this );
