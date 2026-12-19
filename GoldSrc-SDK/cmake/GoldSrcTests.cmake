@@ -59,6 +59,7 @@ foreach(name IN ITEMS
 		common_bitstream_szprint
 		common_memcmp_expand
 		common_normalize_angles
+		common_parse_line
 		common_q_strcpy
 		common_va
 		cstrike_avatar_image
