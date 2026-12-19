@@ -588,6 +588,10 @@ void CHud::Init()
 
 void CHud::VidInit()
 {
+	// New-map messages arrive before the first redraw, so end the old intermission now.
+	if ( m_iIntermission )
+		LeaveIntermission();
+
 	m_scrinfo.iSize = sizeof( m_scrinfo );
 	gEngfuncs.pfnGetScreenInfo( &m_scrinfo );
 	if ( g_pParticleMan )
