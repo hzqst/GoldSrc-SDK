@@ -98,6 +98,8 @@ void CL_AddStateToEntlist( physent_t* pe, entity_state_t* state )
 	pe->info = state->number;
 	if ( CL_IsPlayerIndex( state->number ) )
 		pe->player = state->number;
+	else
+		pe->player = 0;
 
 	VectorCopy( state->origin, pe->origin );
 	VectorCopy( state->angles, pe->angles );

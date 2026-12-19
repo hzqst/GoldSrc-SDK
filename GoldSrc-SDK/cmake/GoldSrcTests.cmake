@@ -51,6 +51,7 @@ foreach(name IN ITEMS
 		baseui_shutdown
 		bot_isintersecting2d
 		bsp_pas
+		cl_physent_player
 		cl_prediction_error
 		client_joystick_hotplug
 		client_statusbar_localise
