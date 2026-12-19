@@ -41,7 +41,9 @@ HARNESS = r'''
 #include <cstring>
 #include <limits>
 #include <type_traits>
+#include <unordered_map>
 #include <vector>
+#include "node_graph_routing.h"
 
 typedef int BOOL;
 typedef unsigned char BYTE;
@@ -67,7 +69,7 @@ class CBaseEntity { public: virtual int ObjectCaps( void ) { return 0; } };
 static entvars_t* VARS(edict_t* e) { return &e->v; }
 static bool FNullEnt(edict_t* e) { return e == NULL; }
 
-enum { at_aiconsole, at_error };
+enum { at_aiconsole, at_error, at_console };
 static void ALERT(int, const char*, ...) {}
 
 static std::vector<byte> g_fileData;
@@ -296,6 +298,7 @@ int main()
 def main():
     source = NODES_CPP.read_text(encoding='latin-1')
     extracted = '\n\n'.join([
+        source[source.index('static std::unordered_map'):source.index('static_assert(MAX_NODES')],
         extract_function(source, 'void CGraph :: InitGraph'),
         extract_function(source, 'int CGraph::NextNodeInRoute'),
         extract_function(source, 'inline int CALC_RANGE'),

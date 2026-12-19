@@ -21,6 +21,11 @@
 #include	"cbase.h"
 #include	"monsters.h"
 #include	"nodes.h"
+#include "node_graph_routing.h"
+#include <new>
+#include <stdexcept>
+#include <unordered_map>
+#include <utility>
 #include	"animation.h"
 #include	"doors.h"
 #include <climits>
@@ -61,8 +66,15 @@ LINK_ENTITY_TO_CLASS( info_node_air, CNodeEnt );
 // memory currently in use by the world graph, NULLs 
 // all pointers, and zeros the node count.
 //=========================================================
+// CGraph is serialized verbatim in v16 files. Keep runtime-only tables outside
+// its layout, and discard them whenever their graph is initialized or rebuilt.
+static std::unordered_map<const CGraph*, NodeGraphRouting::NextNodeTable> s_UncompressedRoutes;
+static_assert(MAX_NODES == NodeGraphRouting::MaxNodes, "route node limit must match the graph");
+static_assert(MAX_NODE_HULLS == NodeGraphRouting::Hulls, "route hull count must match the graph");
+
 void CGraph :: InitGraph( void)
 {
+	s_UncompressedRoutes.erase( this );
 
 	// Make the graph unavailable
 	//
@@ -525,12 +537,21 @@ float CGraph::PathLength( int iStart, int iDest, int iHull, int afCapMask )
 // Parse the routing table at iCurrentNode for the next node on the shortest path to iDest
 int CGraph::NextNodeInRoute( int iCurrentNode, int iDest, int iHull, int iCap )
 {
-	if ( !m_pNodes || !m_pRouteInfo || m_cNodes <= 0 || m_nRouteInfo <= 0
+	if ( !m_pNodes || m_cNodes <= 0
 		 || iCurrentNode < 0 || iCurrentNode >= m_cNodes
 		 || iDest < 0 || iDest >= m_cNodes
 		 || iHull < 0 || iHull >= MAX_NODE_HULLS
 		 || iCap < 0 || iCap >= 2 )
 		return iCurrentNode;
+
+	const auto table = s_UncompressedRoutes.find( this );
+	if ( table != s_UncompressedRoutes.end() )
+	{
+		if ( table->second.nodeCount != m_cNodes ) return iCurrentNode;
+		return table->second.next[ NodeGraphRouting::NextNodeIndex( m_cNodes,
+			NodeGraphRouting::RouteSetIndex( iHull, iCap ), iCurrentNode, iDest ) ];
+	}
+	if ( !m_pRouteInfo || m_nRouteInfo <= 0 ) return iCurrentNode;
 
 	int offset = m_pNodes[ iCurrentNode ].m_pNextBestNode[iHull][iCap];
 	if ( offset < 0 || offset >= m_nRouteInfo )
@@ -604,6 +625,23 @@ int CGraph::NextNodeInRoute( int iCurrentNode, int iDest, int iHull, int iCap )
 // find a path usable by a monster with those capabilities
 // returns the number of nodes copied into supplied array
 //=========================================================
+static int LinkHullMask( int iHull )
+{
+	switch( iHull )
+	{
+	case NODE_SMALL_HULL:
+		return bits_LINK_SMALL_HULL;
+	case NODE_HUMAN_HULL:
+		return bits_LINK_HUMAN_HULL;
+	case NODE_LARGE_HULL:
+		return bits_LINK_LARGE_HULL;
+	case NODE_FLY_HULL:
+		return bits_LINK_FLY_HULL;
+	default:
+		return 0;
+	}
+}
+
 int CGraph :: FindShortestPath ( int *piPath, int iStart, int iDest, int iHull, int afCapMask)
 {
 	int		iVisitNode;
@@ -674,21 +712,8 @@ int CGraph :: FindShortestPath ( int *piPath, int iStart, int iDest, int iHull, 
 	{
 		CQueuePriority	queue;
 
-		switch( iHull )
-		{
-		case NODE_SMALL_HULL:
-			iHullMask = bits_LINK_SMALL_HULL;
-			break;
-		case NODE_HUMAN_HULL:
-			iHullMask = bits_LINK_HUMAN_HULL;
-			break;
-		case NODE_LARGE_HULL:
-			iHullMask = bits_LINK_LARGE_HULL;
-			break;
-		case NODE_FLY_HULL:
-			iHullMask = bits_LINK_FLY_HULL;
-			break;
-		}
+		iHullMask = LinkHullMask( iHull );
+		if ( !iHullMask ) return 0;
 
 		// Mark all the nodes as unvisited.
 		//
@@ -707,6 +732,7 @@ int CGraph :: FindShortestPath ( int *piPath, int iStart, int iDest, int iHull, 
 			// now pull a node out of the queue
 			float flCurrentDistance;
 			iCurrentNode = queue.Remove(flCurrentDistance);
+			if ( flCurrentDistance > m_pNodes[ iCurrentNode ].m_flClosestSoFar ) continue;
 
 			// For straight-line weights, the following Shortcut works. For arbitrary weights,
 			// it doesn't.
@@ -1636,6 +1662,14 @@ void CTestHull::CallBuildNodeGraph( void )
 // hull that walks between each node and each of its links
 // to ensure that a monster can actually fit through the space
 //=========================================================
+static bool BuildStaticRoutes( CGraph &graph )
+{
+	graph.ComputeStaticRoutingTables();
+	if ( graph.m_fRoutingComplete ) return true;
+	graph.InitGraph();
+	return false;
+}
+
 void CTestHull :: BuildNodeGraph( void )
 {
 	TraceResult	tr;
@@ -2091,7 +2125,7 @@ void CTestHull :: BuildNodeGraph( void )
 
 	// Compute and compress the routing information.
 	//
-	WorldGraph.ComputeStaticRoutingTables();
+	if ( !BuildStaticRoutes( WorldGraph ) ) return;
 
 // save the node graph for this level	
 	WorldGraph.FSaveGraph( (char *)STRING( gpGlobals->mapname ) );
@@ -2268,7 +2302,6 @@ int CQueue :: Remove ( float &fPriority )
 #endif
 CQueuePriority :: CQueuePriority( void )
 {
-	m_cSize = 0;
 }
 
 //=========================================================
@@ -2276,17 +2309,11 @@ CQueuePriority :: CQueuePriority( void )
 //=========================================================
 void CQueuePriority :: Insert( int iValue, float fPriority )
 {
-
-	if ( Full() )
-	{
-		printf ( "Queue is full!\n" );
-		return;
-	}
-
-    m_heap[ m_cSize ].Priority = fPriority;
-	m_heap[ m_cSize ].Id = iValue;
-    m_cSize++;
-    Heap_SiftUp();
+	tag_HEAP_NODE node;
+	node.Id = iValue;
+	node.Priority = fPriority;
+	m_heap.push_back( node );
+	Heap_SiftUp();
 }
 
 //=========================================================
@@ -2298,12 +2325,12 @@ int CQueuePriority :: Remove( float &fPriority )
 	int iReturn = m_heap[ 0 ].Id;
 	fPriority = m_heap[ 0 ].Priority;
 
-	m_cSize--;
+	m_heap[ 0 ] = m_heap.back();
+	m_heap.pop_back();
 
-	m_heap[ 0 ] = m_heap[ m_cSize ];
-
-    Heap_SiftDown(0);
-    return iReturn;
+	if ( !m_heap.empty() )
+		Heap_SiftDown(0);
+	return iReturn;
 }
 
 #define HEAP_LEFT_CHILD(x) (2*(x)+1)
@@ -2317,10 +2344,11 @@ void CQueuePriority::Heap_SiftDown(int iSubRoot)
 
 	struct tag_HEAP_NODE Ref = m_heap[ parent ];
 
-    while (child < m_cSize)
+	const int cSize = (int)m_heap.size();
+    while (child < cSize)
 	{
 		int rightchild = HEAP_RIGHT_CHILD(parent);
-		if (rightchild < m_cSize)
+		if (rightchild < cSize)
 		{
 			if ( m_heap[ rightchild ].Priority < m_heap[ child ].Priority )
 			{
@@ -2339,7 +2367,7 @@ void CQueuePriority::Heap_SiftDown(int iSubRoot)
 
 void CQueuePriority::Heap_SiftUp(void)
 {
-	int child = m_cSize-1;
+	int child = (int)m_heap.size() - 1;
 	while (child)
 	{
 		int parent = HEAP_PARENT(child);
@@ -2568,6 +2596,12 @@ int CGraph :: FLoadGraph ( char *szMapName )
 //=========================================================
 int CGraph :: FSaveGraph ( char *szMapName )
 {
+	if ( s_UncompressedRoutes.find( this ) != s_UncompressedRoutes.end() )
+	{
+		ALERT( at_console, "Node routes do not fit the v16 graph file; graph not saved.\n" );
+		return FALSE;
+	}
+
 	
 	int		iVersion = GRAPH_VERSION;
 	char	szFilename[MAX_PATH];
@@ -2868,44 +2902,54 @@ void CGraph::HashChoosePrimes(int TableSize)
 
 // Renumber nodes so that nodes that link together are together.
 //
-#define UNNUMBERED_NODE -1
+static std::vector<NodeGraphRouting::Node> RoutingNodes( const CGraph &graph )
+{
+	if ( graph.m_cNodes <= 0 || graph.m_cNodes > MAX_NODES || !graph.m_pNodes )
+		throw std::runtime_error( "invalid route nodes" );
+	std::vector<NodeGraphRouting::Node> nodes( graph.m_cNodes );
+	for ( int i = 0; i < graph.m_cNodes; ++i )
+	{
+		nodes[i].firstLink = graph.m_pNodes[i].m_iFirstLink;
+		nodes[i].linkCount = graph.m_pNodes[i].m_cNumLinks;
+	}
+	return nodes;
+}
+
+static std::vector<NodeGraphRouting::Link> RoutingLinks( const CGraph &graph )
+{
+	if ( graph.m_cLinks < 0 || graph.m_cLinks > SHRT_MAX || ( graph.m_cLinks && !graph.m_pLinkPool ) )
+		throw std::runtime_error( "invalid route links" );
+	std::vector<NodeGraphRouting::Link> links( graph.m_cLinks );
+	for ( int i = 0; i < graph.m_cLinks; ++i )
+	{
+		links[i].src = graph.m_pLinkPool[i].m_iSrcNode;
+		links[i].dest = graph.m_pLinkPool[i].m_iDestNode;
+		links[i].weight = graph.m_pLinkPool[i].m_flWeight;
+	}
+	return links;
+}
+
 void CGraph::SortNodes(void)
 {
 	// We are using m_iPreviousNode to be the new node number.
 	// After assigning new node numbers to everything, we move
 	// things and patchup the links.
 	//
-	int iNodeCnt = 0;
+	std::vector<int> newNumbers;
+	try
+	{
+		newNumbers = NodeGraphRouting::OrderNodesForRoutes(RoutingNodes(*this), RoutingLinks(*this));
+	}
+	catch (const std::exception& exception)
+	{
+		ALERT(at_console, "Couldn't sort nodes: %s\n", exception.what());
+		return;
+	}
+
 	int i;
-	m_pNodes[0].m_iPreviousNode = iNodeCnt++;
-
-	for (i = 1; i < m_cNodes; i++)
-	{
-		m_pNodes[i].m_iPreviousNode = UNNUMBERED_NODE;
-	}
-
 	for (i = 0; i < m_cNodes; i++)
 	{
-		// Run through all of this node's neighbors
-		//
-		for (int j = 0 ; j < m_pNodes[i].m_cNumLinks; j++ )
-		{
-			int iDestNode = INodeLink(i, j);
-			if (m_pNodes[iDestNode].m_iPreviousNode == UNNUMBERED_NODE)
-			{
-				m_pNodes[iDestNode].m_iPreviousNode = iNodeCnt++;
-			}
-		}
-	}
-
-	// Assign remaining node numbers to unlinked nodes.
-	//
-	for (i = 0; i < m_cNodes; i++)
-	{
-		if (m_pNodes[i].m_iPreviousNode == UNNUMBERED_NODE)
-		{
-			m_pNodes[i].m_iPreviousNode = iNodeCnt++;
-		}
+		m_pNodes[i].m_iPreviousNode = newNumbers[i];
 	}
 
 	// Alter links to reflect new node numbers.
@@ -3118,327 +3162,95 @@ void CGraph::BuildRegionTables(void)
 	memset(m_Cache, 0, sizeof(m_Cache));
 }
 
+static int RouteCapabilityMask( int iCap )
+{
+	return iCap == 0 ? 0 : bits_CAP_OPEN_DOORS | bits_CAP_AUTO_DOORS | bits_CAP_USE;
+}
+
+// Which route tables may use each link: the hull must fit, and a monster with the
+// table's capabilities must be able to pass a brush entity on the link.
+static std::vector<NodeGraphRouting::LinkMask> StaticRouteLinkMasks( CGraph &graph )
+{
+	std::vector<NodeGraphRouting::LinkMask> masks( graph.m_cLinks );
+	for ( int i = 0; i < graph.m_cLinks; i++ )
+	{
+		const CLink &link = graph.m_pLinkPool[ i ];
+		for ( int iCap = 0; iCap < NodeGraphRouting::Capabilities; iCap++ )
+		{
+			const bool bPassable = !link.m_pLinkEnt ||
+				graph.HandleLinkEnt( link.m_iSrcNode, link.m_pLinkEnt, RouteCapabilityMask( iCap ), CGraph::NODEGRAPH_STATIC );
+			for ( int iHull = 0; iHull < MAX_NODE_HULLS; iHull++ )
+			{
+				const int iHullMask = LinkHullMask( iHull );
+				const bool bFits = ( link.m_afLinkInfo & iHullMask ) == iHullMask;
+				if ( bPassable && bFits )
+					masks[ i ] |= NodeGraphRouting::LinkMask( 1u << NodeGraphRouting::RouteSetIndex( iHull, iCap ) );
+			}
+		}
+	}
+	return masks;
+}
+
+// Copies the v16 route bytes and every node's offsets into them.
+static void StoreCompressedRoutes( CGraph &graph, const NodeGraphRouting::CompressedRoutes &routes )
+{
+	std::int8_t *pRouteInfo = (std::int8_t *)malloc( routes.bytes.size() );
+	if ( !pRouteInfo ) throw std::bad_alloc();
+	memcpy( pRouteInfo, routes.bytes.data(), routes.bytes.size() );
+	graph.m_pRouteInfo = reinterpret_cast<char *>( pRouteInfo );
+	graph.m_nRouteInfo = int( routes.bytes.size() );
+	for ( int i = 0; i < graph.m_cNodes; i++ )
+		for ( int iHull = 0; iHull < MAX_NODE_HULLS; iHull++ )
+			for ( int iCap = 0; iCap < NodeGraphRouting::Capabilities; iCap++ )
+				graph.m_pNodes[ i ].m_pNextBestNode[ iHull ][ iCap ] = routes.offsets[ i ][ iHull ][ iCap ];
+	ALERT( at_aiconsole, "Size of Routes = %d\n", graph.m_nRouteInfo );
+}
+
+// Keeps the uncompressed next nodes for NextNodeInRoute.
+static void StoreNextNodes( CGraph &graph, NodeGraphRouting::NextNodeTable &&table )
+{
+	s_UncompressedRoutes.emplace( &graph, std::move( table ) );
+	for ( int i = 0; i < graph.m_cNodes; i++ )
+		memset( graph.m_pNodes[ i ].m_pNextBestNode, 0, sizeof( graph.m_pNodes[ i ].m_pNextBestNode ) );
+}
+
+// Finds the next node of every shortest path once per source, and compresses the
+// table into v16 route bytes. A table with a next node too far from its source for
+// a v16 offset stays uncompressed in memory, so that the graph keeps working.
 void CGraph :: ComputeStaticRoutingTables( void )
 {
 	m_fRoutingComplete = FALSE;
-	if ( m_cNodes <= 0 || m_cNodes > MAX_NODES || !m_pNodes )
-		return;
+	free( m_pRouteInfo );
+	m_pRouteInfo = nullptr;
+	m_nRouteInfo = 0;
+	s_UncompressedRoutes.erase( this );
+	if ( m_cNodes <= 0 || m_cNodes > MAX_NODES ) return;
 
-	int nRoutes = m_cNodes*m_cNodes;
-#define FROM_TO(x,y) ((x)*m_cNodes+(y))
-	short *Routes = new short[nRoutes];
-
-	int *pMyPath = new int[m_cNodes];
-	unsigned short *BestNextNodes = new unsigned short[m_cNodes];
-	char *pRoute = new char[m_cNodes*2];
-
-
-	if (Routes && pMyPath && BestNextNodes && pRoute)
+	try
 	{
-		int nTotalCompressedSize = 0;
-		for (int iHull = 0; iHull < MAX_NODE_HULLS; iHull++)
+		const auto nodes = RoutingNodes( *this );
+		const auto links = RoutingLinks( *this );
+		auto table = NodeGraphRouting::ComputeNextNodes( nodes, links, StaticRouteLinkMasks( *this ) );
+		NodeGraphRouting::CompressedRoutes routes;
+		const bool bCompressed = NodeGraphRouting::CompressRoutes( table, routes );
+		if ( bCompressed )
 		{
-			for (int iCap = 0; iCap < 2; iCap++)
-			{
-				int iCapMask;
-				switch (iCap)
-				{
-				case 0:
-					iCapMask = 0;
-					break;
-
-				case 1:
-					iCapMask = bits_CAP_OPEN_DOORS | bits_CAP_AUTO_DOORS | bits_CAP_USE;
-					break;
-				}
-
-
-				// Initialize Routing table to uncalculated.
-				//
-				int iFrom;
-				for (iFrom = 0; iFrom < m_cNodes; iFrom++)
-				{
-					for (int iTo = 0; iTo < m_cNodes; iTo++)
-					{
-						Routes[FROM_TO(iFrom, iTo)] = -1;
-					}
-				}
-
-				for (iFrom = 0; iFrom < m_cNodes; iFrom++)
-				{
-					for (int iTo = m_cNodes-1; iTo >= 0; iTo--)
-					{
-						if (Routes[FROM_TO(iFrom, iTo)] != -1) continue;
-
-						int cPathSize = FindShortestPath(pMyPath, iFrom, iTo, iHull, iCapMask);
-
-						// Use the computed path to update the routing table.
-						//
-						if (cPathSize > 1 && cPathSize <= m_cNodes)
-						{
-							for (int iNode = 0; iNode < cPathSize-1; iNode++)
-							{
-								int iStart = pMyPath[iNode];
-								int iNext  = pMyPath[iNode+1];
-								for (int iNode1 = iNode+1; iNode1 < cPathSize; iNode1++)
-								{
-									int iEnd = pMyPath[iNode1];
-									Routes[FROM_TO(iStart, iEnd)] = iNext;
-								}
-							}
-#if 0
-							// Well, at first glance, this should work, but actually it's safer
-							// to be told explictly that you can take a series of node in a
-							// particular direction. Some links don't appear to have links in
-							// the opposite direction.
-							//
-							for (iNode = cPathSize-1; iNode >= 1; iNode--)
-							{
-								int iStart = pMyPath[iNode];
-								int iNext  = pMyPath[iNode-1];
-								for (int iNode1 = iNode-1; iNode1 >= 0; iNode1--)
-								{
-									int iEnd = pMyPath[iNode1];
-									Routes[FROM_TO(iStart, iEnd)] = iNext;
-								}
-							}
-#endif
-						}
-						else
-						{
-							Routes[FROM_TO(iFrom, iTo)] = iFrom;
-							Routes[FROM_TO(iTo, iFrom)] = iTo;
-						}
-					}
-				}
-
-				for (iFrom = 0; iFrom < m_cNodes; iFrom++)
-				{
-					for (int iTo = 0; iTo < m_cNodes; iTo++)
-					{
-						BestNextNodes[iTo] = Routes[FROM_TO(iFrom, iTo)];
-					}
-
-					// Compress this node's routing table.
-					//
-					int iLastNode = 9999999; // just really big.
-					int cSequence = 0;
-					int cRepeats = 0;
-					int CompressedSize = 0;
-					char *p = pRoute;
-					for (int i = 0; i < m_cNodes; i++)
-					{
-						BOOL CanRepeat = ((BestNextNodes[i] == iLastNode) && cRepeats < SCHAR_MAX);
-						BOOL CanSequence = (BestNextNodes[i] == i && cSequence < SCHAR_MAX);
-
-						if (cRepeats)
-						{
-							if (CanRepeat)
-							{
-								cRepeats++;
-							}
-							else
-							{
-								// Emit the repeat phrase.
-								//
-								CompressedSize += 2; // (count-1, iLastNode-i)
-								*p++ = cRepeats - 1;
-								int a = iLastNode - iFrom;
-								int b = iLastNode - iFrom + m_cNodes;
-								int c = iLastNode - iFrom - m_cNodes;
-								if (-128 <= a && a <= 127)
-								{
-									*p++ = a;
-								}
-								else if (-128 <= b && b <= 127)
-								{
-									*p++ = b;
-								}
-								else if (-128 <= c && c <= 127)
-								{
-									*p++ = c;
-								}
-								else
-								{
-									ALERT( at_aiconsole, "Nodes need sorting (%d,%d)!\n", iLastNode, iFrom);
-								}
-								cRepeats = 0;
-
-								if (CanSequence)
-								{
-									// Start a sequence.
-									//
-									cSequence++;
-								}
-								else
-								{
-									// Start another repeat.
-									//
-									cRepeats++;
-								}
-							}
-						}
-						else if (cSequence)
-						{
-							if (CanSequence)
-							{
-								cSequence++;
-							}
-							else
-							{
-								// It may be advantageous to combine
-								// a single-entry sequence phrase with the
-								// next repeat phrase.
-								//
-								if (cSequence == 1 && CanRepeat)
-								{
-									// Combine with repeat phrase.
-									//
-									cRepeats = 2;
-									cSequence = 0;
-								}
-								else
-								{
-									// Emit the sequence phrase.
-									//
-									CompressedSize += 1; // (-count)
-									*p++ = -cSequence;
-									cSequence = 0;
-
-									// Start a repeat sequence.
-									//
-									cRepeats++;
-								}
-							}
-						}
-						else
-						{
-							if (CanSequence)
-							{
-								// Start a sequence phrase.
-								//
-								cSequence++;
-							}
-							else
-							{
-								// Start a repeat sequence.
-								//
-								cRepeats++;
-							}
-						}
-						iLastNode = BestNextNodes[i];
-					}
-					if (cRepeats)
-					{
-						// Emit the repeat phrase.
-						//
-						CompressedSize += 2;
-						*p++ = cRepeats - 1;
-#if 0
-						iLastNode = iFrom + *pRoute;
-						if (iLastNode >= m_cNodes) iLastNode -= m_cNodes;
-						else if (iLastNode < 0) iLastNode += m_cNodes;
-#endif
-						int a = iLastNode - iFrom;
-						int b = iLastNode - iFrom + m_cNodes;
-						int c = iLastNode - iFrom - m_cNodes;
-						if (-128 <= a && a <= 127)
-						{
-							*p++ = a;
-						}
-						else if (-128 <= b && b <= 127)
-						{
-							*p++ = b;
-						}
-						else if (-128 <= c && c <= 127)
-						{
-							*p++ = c;
-						}
-						else
-						{
-							ALERT( at_aiconsole, "Nodes need sorting (%d,%d)!\n", iLastNode, iFrom);
-						}
-					}
-					if (cSequence)
-					{
-						// Emit the Sequence phrase.
-						//
-						CompressedSize += 1;
-						*p++ = -cSequence;
-					}
-
-					// Go find a place to store this thing and point to it.
-					//
-					int nRoute = p - pRoute;
-					if (m_pRouteInfo)
-					{
-						int i;
-						for (i = 0; i < m_nRouteInfo - nRoute; i++)
-						{
-							if (memcmp(m_pRouteInfo + i, pRoute, nRoute) == 0)
-							{
-								break;
-							}
-						}
-						if (i < m_nRouteInfo - nRoute)
-						{
-							m_pNodes[ iFrom ].m_pNextBestNode[iHull][iCap] = i;
-						}
-						else
-						{
-							char *Tmp = (char *)calloc(sizeof(char), (m_nRouteInfo + nRoute));
-							if ( !Tmp )
-							{
-								delete[] Routes;
-								delete[] BestNextNodes;
-								delete[] pRoute;
-								delete[] pMyPath;
-								return;
-							}
-							memcpy(Tmp, m_pRouteInfo, m_nRouteInfo);
-							free(m_pRouteInfo);
-							m_pRouteInfo = Tmp;
-							memcpy(m_pRouteInfo + m_nRouteInfo, pRoute, nRoute);
-							m_pNodes[ iFrom ].m_pNextBestNode[iHull][iCap] = m_nRouteInfo;
-							m_nRouteInfo += nRoute;
-							nTotalCompressedSize += CompressedSize;
-						}
-					}
-					else
-					{
-						m_nRouteInfo = nRoute;
-						m_pRouteInfo = (char *)calloc(sizeof(char), nRoute);
-						if ( !m_pRouteInfo )
-						{
-							m_nRouteInfo = 0;
-							delete[] Routes;
-							delete[] BestNextNodes;
-							delete[] pRoute;
-							delete[] pMyPath;
-							return;
-						}
-						memcpy(m_pRouteInfo, pRoute, nRoute);
-						m_pNodes[ iFrom ].m_pNextBestNode[iHull][iCap] = 0;
-						nTotalCompressedSize += CompressedSize;
-					}
-				}
-			}
-		}		
-		ALERT( at_aiconsole, "Size of Routes = %d\n", nTotalCompressedSize);
+			StoreCompressedRoutes( *this, routes );
+		}
+		else
+		{
+			ALERT( at_console, "Node routes do not fit the v16 graph file; keeping them in memory.\n" );
+			StoreNextNodes( *this, std::move( table ) );
+		}
+		m_fRoutingComplete = TRUE;
 	}
-	delete[] Routes;
-	delete[] BestNextNodes;
-	delete[] pRoute;
-	delete[] pMyPath;
-	Routes = 0;
-	BestNextNodes = 0;
-	pRoute = 0;
-	pMyPath = 0;
-
-#if 0
-	TestRoutingTables();
-#endif
-	m_fRoutingComplete = TRUE;
+	catch ( const std::exception& exception )
+	{
+		free( m_pRouteInfo );
+		m_pRouteInfo = nullptr;
+		m_nRouteInfo = 0;
+		ALERT( at_console, "Couldn't compute node routes: %s\n", exception.what() );
+	}
 }
 
 // Test those routing tables. Doesn't really work, yet.

@@ -16,6 +16,8 @@
 // nodes.h
 //=========================================================
 
+#include <vector>
+
 //=========================================================
 // DEFINE
 //=========================================================
@@ -343,20 +345,20 @@ class CQueuePriority
 public:
 
 	CQueuePriority( void );// constructor
-	inline int Full ( void ) { return ( m_cSize == MAX_STACK_NODES ); }
-	inline int Empty ( void ) { return ( m_cSize == 0 ); }
+	inline int Empty ( void ) { return ( m_heap.empty() ); }
 	//inline int Tail ( float & ) { return ( m_queue[ m_tail ].Id ); }
-	inline int Size ( void ) { return ( m_cSize ); }
+	inline int Size ( void ) { return ( (int)m_heap.size() ); }
 	void Insert( int, float );
 	int Remove( float &);
 
 private:
-	int	m_cSize;
     struct tag_HEAP_NODE
     {
         int   Id;
         float Priority;
-    } m_heap[ MAX_STACK_NODES ];
+    };
+	// Grows as needed: a search queues a node again each time its distance shrinks.
+	std::vector<tag_HEAP_NODE> m_heap;
 	void Heap_SiftDown(int);
 	void Heap_SiftUp(void);
 

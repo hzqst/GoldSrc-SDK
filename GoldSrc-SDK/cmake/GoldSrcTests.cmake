@@ -176,6 +176,7 @@ foreach(name IN ITEMS
 		transparent_entity
 		utl_containers
 		valve_node_graph
+		valve_node_routing
 		vgui1_app_focus
 		vgui1_build_group
 		vgui1_button_group
