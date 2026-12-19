@@ -428,6 +428,10 @@ int CHud :: GetSpriteIndex( const char *SpriteName )
 
 void CHud :: VidInit( void )
 {
+	// New-map messages arrive before the first redraw, so end the old intermission now.
+	if ( m_iIntermission )
+		LeaveIntermission();
+
 	m_scrinfo.iSize = sizeof(m_scrinfo);
 	GetScreenInfo(&m_scrinfo);
 
