@@ -69,6 +69,7 @@ goldsrc_add_module(hldll
 		valve/dlls/mp5.cpp
 		valve/dlls/multiplay_gamerules.cpp
 		valve/dlls/nihilanth.cpp
+		valve/dlls/node_graph_routing.cpp
 		valve/dlls/nodes.cpp
 		valve/dlls/observer.cpp
 		valve/dlls/osprey.cpp
