@@ -1,4 +1,4 @@
-"""Exercise net_chan fragment list ordering, normal fragment overflow, file open failure, and overflow flush."""
+"""Exercise net_chan fragment creation, reassembly, overflow, and file failures."""
 from pathlib import Path
 import subprocess
 import sys
@@ -24,6 +24,7 @@ STUBS = r'''
 #include <cstdlib>
 #include <cstring>
 #include <vector>
+#include <string>
 
 #ifndef _WIN32
 #define _stricmp strcasecmp
@@ -31,6 +32,7 @@ STUBS = r'''
 #endif
 
 using byte = unsigned char;
+using int32 = std::int32_t;
 using qboolean = int;
 constexpr qboolean FALSE = 0;
 constexpr qboolean TRUE = 1;
@@ -57,9 +59,23 @@ struct fragbuf_t {
     int bufferid = 0;
     sizebuf_t frag_message;
     byte frag_message_buf[FRAGMENT_SIZE];
+    qboolean iscompressed = FALSE, isbuffer = FALSE, isfile = FALSE;
+    int foffset = 0, size = 0;
+    char filename[MAX_PATH] = {};
 };
 
+struct fragbufwaiting_t {
+    fragbufwaiting_t* next = nullptr;
+    int fragbufcount = 0;
+    fragbuf_t* fragbufs = nullptr;
+};
+
+static int g_chunksize = 128;
+static int Blocksize(int) { return g_chunksize; }
 struct netchan_t {
+    int (*pfnNetchan_Blocksize)(int) = Blocksize;
+    int connection_status = 0, remote_address = 0;
+    fragbufwaiting_t* waitlist[MAX_STREAMS] = {};
     sizebuf_t message;
     fragbuf_t* incomingbufs[MAX_STREAMS] = {};
     qboolean incomingready[MAX_STREAMS] = {};
@@ -77,12 +93,19 @@ static struct { float value = 1.0f; } cl_allow_download;
 static int g_liveAllocs = 0;
 static int g_bzDecompressCalls = 0;
 static bool g_openSucceeds = false;
+static bool g_compress = false;
+static bool g_cachedCompressed = false;
+static std::vector<byte> g_fileData, g_compressedData;
+static int g_openFiles = 0;
+static int g_warnings = 0;
+static struct { float value = 1024 * 1024; } sv_filetransfermaxsize;
+static struct { float value = 0; } sv_filetransfercompression;
 
 static void* Mem_Malloc(size_t n) { ++g_liveAllocs; return std::malloc(n); }
 static void* Mem_ZeroMalloc(size_t n) { ++g_liveAllocs; return std::calloc(1, n); }
 static void Mem_Free(void* p) { if (p) { --g_liveAllocs; std::free(p); } }
 
-static void Con_Printf(const char*, ...) {}
+static void Con_Printf(const char*, ...) { ++g_warnings; }
 static void Con_DPrintf(const char*, ...) {}
 static void Sys_Printf(const char*, ...) {}
 static void Q_strncpy(char* d, const char* s, int n) { std::strncpy(d, s, n); }
@@ -99,16 +122,52 @@ static FileHandle_t FS_OpenPathID(const char*, const char*, const char*)
     return g_openSucceeds ? reinterpret_cast<FileHandle_t>(1) : nullptr;
 }
 static void FS_Write(const void*, int, int, FileHandle_t) {}
-static void FS_Close(FileHandle_t) {}
+static void FS_Close(FileHandle_t) { --g_openFiles; }
+static const char* NET_AdrToString(int) { return "test"; }
+static int32 FS_GetFileTime(const char* name)
+{
+    return std::strstr(name, ".ztmp") ? (g_cachedCompressed ? 2 : 0) : 1;
+}
+static FileHandle_t FS_Open(const char* name, const char*)
+{
+    ++g_openFiles;
+    return reinterpret_cast<FileHandle_t>(static_cast<std::uintptr_t>(std::strstr(name, ".ztmp") ? 2 : 1));
+}
+static int FS_Size(FileHandle_t file)
+{
+    return static_cast<int>((file == reinterpret_cast<FileHandle_t>(2) ? g_compressedData : g_fileData).size());
+}
+static void FS_Read(void* dest, int size, int count, FileHandle_t)
+{
+    assert(size >= 0 && size * count <= static_cast<int>(g_fileData.size()));
+    std::memcpy(dest, g_fileData.data(), size * count);
+}
+static int BZ2_bzBuffToBuffCompress(char* dest, unsigned int* size, char*, unsigned int, int, int, int)
+{
+    if (!g_compress) return -8;
+    assert(g_compressedData.size() <= *size);
+    std::memcpy(dest, g_compressedData.data(), g_compressedData.size());
+    *size = static_cast<unsigned int>(g_compressedData.size());
+    return BZ_OK;
+}
 
 static void SZ_Clear(sizebuf_t* sb) { sb->cursize = 0; sb->flags &= ~FSB_OVERFLOWED; }
 static bool SZ_HasSpace(sizebuf_t* sb, int length) { return sb->cursize + length <= sb->maxsize; }
 static void SZ_Write(sizebuf_t* sb, const void* src, int length)
 {
+    assert(length >= 0);
     assert(sb->cursize + length <= sb->maxsize);
     std::memcpy(sb->data + sb->cursize, src, length);
     sb->cursize += length;
 }
+static void MSG_WriteString(sizebuf_t* sb, const char* s) { SZ_Write(sb, s, static_cast<int>(std::strlen(s)) + 1); }
+static void MSG_WriteLong(sizebuf_t* sb, int value)
+{
+    byte data[4];
+    for (int i = 0; i < 4; ++i) data[i] = static_cast<byte>(static_cast<unsigned>(value) >> (8 * i));
+    SZ_Write(sb, data, sizeof(data));
+}
+static void MSG_WriteBuf(sizebuf_t* sb, int size, const void* data) { SZ_Write(sb, data, size); }
 static void MSG_BeginReading() { msg_readcount = 0; }
 static char* MSG_ReadString()
 {
@@ -139,6 +198,95 @@ static int BZ2_bzBuffToBuffDecompress(char*, unsigned int*, char*, unsigned int,
 '''
 
 TESTS = r'''
+static void TestFileCreation()
+{
+    char filename[] = "!MD500000000000000000000000000000000";
+    for (bool fromBuffer : {false, true})
+    for (bool compressed : {false, true})
+    {
+        const char* format = compressed ? "bz2" : "uncompressed";
+        const int headerSize = static_cast<int>(std::strlen(filename) + 1 + std::strlen(format) + 1 + sizeof(int32));
+        // Tiny, exact-header-sized, single-fragment boundary, and multiple-fragment payloads.
+        for (int payloadSize : {1, headerSize - 1, headerSize, 128 - headerSize, 129 - headerSize, 300})
+        for (int chunkSize : {16, headerSize - 1, headerSize, 128})
+        {
+            g_chunksize = chunkSize;
+            g_compress = compressed;
+            g_cachedCompressed = compressed;
+            g_fileData.resize(compressed ? payloadSize + 20 : payloadSize);
+            g_compressedData.resize(payloadSize);
+            for (size_t i = 0; i < g_fileData.size(); ++i) g_fileData[i] = static_cast<byte>(i);
+            for (size_t i = 0; i < g_compressedData.size(); ++i) g_compressedData[i] = static_cast<byte>(i + 17);
+            const auto original = g_fileData;
+            const auto& payload = compressed ? g_compressedData : g_fileData;
+            netchan_t chan;
+            g_warnings = 0;
+            int result = 0;
+            if (fromBuffer)
+                Netchan_CreateFileFragmentsFromBuffer(FALSE, &chan, filename, g_fileData.data(), static_cast<int>(g_fileData.size()));
+            else
+                result = Netchan_CreateFileFragments(FALSE, &chan, filename);
+            assert(0 == g_openFiles);
+            assert(original == g_fileData);
+            if (chunkSize < headerSize)
+            {
+                assert(0 == result);
+                assert(nullptr == chan.waitlist[FRAG_FILE_STREAM]);
+                assert(1 == g_warnings);
+                assert(0 == g_liveAllocs);
+                continue;
+            }
+            if (!fromBuffer) assert(1 == result);
+            auto* wait = chan.waitlist[FRAG_FILE_STREAM];
+            assert(nullptr != wait);
+            assert(nullptr == wait->next);
+            const int expectedCount = (headerSize + payloadSize + chunkSize - 1) / chunkSize;
+            assert(expectedCount == wait->fragbufcount);
+            // Only the queue and fragments may remain allocated, never the compression copy.
+            assert(1 + expectedCount == g_liveAllocs);
+            int pos = 0, id = 1;
+            std::vector<byte> wire;
+            for (auto* frag = wait->fragbufs; frag;)
+            {
+                assert(id++ == frag->bufferid);
+                assert(TRUE == frag->isfile);
+                assert(pos == frag->foffset);
+                assert(0 <= frag->size);
+                assert(payloadSize - pos >= frag->size);
+                int totalSize = frag->frag_message.cursize + (fromBuffer ? 0 : frag->size);
+                assert(chunkSize >= totalSize);
+                wire.insert(wire.end(), frag->frag_message.data, frag->frag_message.data + frag->frag_message.cursize);
+                if (!fromBuffer)
+                {
+                    assert(compressed == static_cast<bool>(frag->iscompressed));
+                    assert(std::string(filename) == frag->filename);
+                    wire.insert(wire.end(), payload.begin() + pos, payload.begin() + pos + frag->size);
+                }
+                pos += frag->size;
+                auto* next = frag->next;
+                Mem_Free(frag);
+                frag = next;
+            }
+            assert(payloadSize == pos);
+            std::vector<byte> expected;
+            auto appendString = [&](const char* s) { expected.insert(expected.end(), s, s + std::strlen(s) + 1); };
+            appendString(filename);
+            appendString(format);
+            for (int i = 0; i < 4; ++i) expected.push_back(static_cast<byte>(g_fileData.size() >> (8 * i)));
+            expected.insert(expected.end(), payload.begin(), payload.end());
+            assert(expected == wire);
+            Mem_Free(wait);
+            assert(0 == g_liveAllocs);
+        }
+    }
+    g_cachedCompressed = false;
+    // Empty buffers remain a no-op.
+    netchan_t chan;
+    Netchan_CreateFileFragmentsFromBuffer(FALSE, &chan, filename, nullptr, 0);
+    assert(nullptr == chan.waitlist[FRAG_FILE_STREAM]);
+    assert(0 == g_liveAllocs);
+}
+
 static fragbuf_t* MakeFrag(int seqId, int total, const void* data, int len)
 {
     fragbuf_t* b = static_cast<fragbuf_t*>(Mem_ZeroMalloc(sizeof(fragbuf_t)));
@@ -153,6 +301,7 @@ static fragbuf_t* MakeFrag(int seqId, int total, const void* data, int len)
 
 int main()
 {
+    TestFileCreation();
     // 1. Netchan_AddBufferToList: out-of-order insertion (3, 1, 2) and (1, 3, 2) keeps every node sorted.
     for (auto order : { std::vector<int>{3, 1, 2}, std::vector<int>{1, 3, 2}, std::vector<int>{2, 1, 3} })
     {
@@ -219,6 +368,10 @@ int main()
 
 def main():
     production = [
+        extract('net_chan.cpp', 'fragbuf_t* Netchan_AllocFragbuf()'),
+        extract('net_chan.cpp', 'void Netchan_AddFragbufToTail( fragbufwaiting_t* wait, fragbuf_t* buf )'),
+        extract('net_chan.cpp', 'int Netchan_CreateFileFragments( qboolean, netchan_t* chan, char* filename )'),
+        extract('net_chan.cpp', 'void Netchan_CreateFileFragmentsFromBuffer('),
         extract('net_chan.cpp', 'void Netchan_FlushIncoming( netchan_t* chan, int stream )'),
         extract('net_chan.cpp', 'static void Netchan_DropCopiedFileFragments( netchan_t* chan )'),
         extract('net_chan.cpp', 'qboolean Netchan_CopyFileFragments( netchan_t* chan )'),
@@ -237,7 +390,7 @@ def main():
         source.write_text('\n'.join([STUBS, *production, TESTS]), encoding='utf-8')
         executable = compile_program([source], work / 'test', sanitizers=['address', 'undefined'])
         subprocess.run([str(executable)], cwd=work, check=True)
-    print('PASS: net_chan fragment reassembly list ordering, overflow handling, and file open failure')
+    print('PASS: net_chan file creation boundaries and ownership, reassembly, overflow, and file open failure')
 
 
 if __name__ == '__main__':

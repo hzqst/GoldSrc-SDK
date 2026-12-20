@@ -1258,6 +1258,14 @@ int Netchan_CreateFileFragments( qboolean, netchan_t* chan, char* filename )
 
 	FS_Close( handle );
 
+	const char* compression = bCompressed ? "bz2" : "uncompressed";
+	const int headerSize = Q_strlen( filename ) + 1 + Q_strlen( compression ) + 1 + sizeof( int32 );
+	if ( headerSize > chunksize )
+	{
+		Con_Printf( "Warning:  File header for %s is too big for fragment size %d\n", filename, chunksize );
+		return 0;
+	}
+
 	wait = (fragbufwaiting_t*)Mem_ZeroMalloc( sizeof( fragbufwaiting_t ) );
 
 	pos = 0;
@@ -1265,7 +1273,7 @@ int Netchan_CreateFileFragments( qboolean, netchan_t* chan, char* filename )
 	firstfragment = TRUE;
 	while ( remaining > 0 )
 	{
-		send = remaining < chunksize ? remaining : chunksize;
+		send = chunksize;
 
 		buf = Netchan_AllocFragbuf();
 		buf->bufferid = bufferid++;
@@ -1278,11 +1286,12 @@ int Netchan_CreateFileFragments( qboolean, netchan_t* chan, char* filename )
 			firstfragment = FALSE;
 
 			MSG_WriteString( &buf->frag_message, filename );
-			MSG_WriteString( &buf->frag_message, bCompressed ? "bz2" : "uncompressed" );
+			MSG_WriteString( &buf->frag_message, compression );
 			MSG_WriteLong( &buf->frag_message, filesize );
 
 			send -= buf->frag_message.cursize;
 		}
+		send = remaining < send ? remaining : send;
 
 		buf->iscompressed = bCompressed;
 		buf->foffset = pos;
@@ -1346,6 +1355,16 @@ void Netchan_CreateFileFragmentsFromBuffer(
 
 	chunksize = chan->pfnNetchan_Blocksize( chan->connection_status );
 
+	const char* compression = bCompressed ? "bz2" : "uncompressed";
+	const int headerSize = Q_strlen( filename ) + 1 + Q_strlen( compression ) + 1 + sizeof( int32 );
+	if ( headerSize > chunksize )
+	{
+		Con_Printf( "Warning:  File header for %s is too big for fragment size %d\n", filename, chunksize );
+		if ( bCompressed )
+			Mem_Free( pbuf );
+		return;
+	}
+
 	wait = (fragbufwaiting_t*)Mem_ZeroMalloc( sizeof( fragbufwaiting_t ) );
 
 	remaining = size;
@@ -1354,7 +1373,7 @@ void Netchan_CreateFileFragmentsFromBuffer(
 	firstfragment = TRUE;
 	while ( remaining > 0 )
 	{
-		send = remaining < chunksize ? remaining : chunksize;
+		send = chunksize;
 
 		buf = Netchan_AllocFragbuf();
 		buf->bufferid = bufferid++;
@@ -1367,11 +1386,12 @@ void Netchan_CreateFileFragmentsFromBuffer(
 			firstfragment = FALSE;
 
 			MSG_WriteString( &buf->frag_message, filename );
-			MSG_WriteString( &buf->frag_message, bCompressed ? "bz2" : "uncompressed" );
+			MSG_WriteString( &buf->frag_message, compression );
 			MSG_WriteLong( &buf->frag_message, uncompressed_size );
 
 			send -= buf->frag_message.cursize;
 		}
+		send = remaining < send ? remaining : send;
 
 		buf->foffset = pos;
 		buf->isbuffer = TRUE;
@@ -1385,6 +1405,9 @@ void Netchan_CreateFileFragmentsFromBuffer(
 
 		Netchan_AddFragbufToTail( wait, buf );
 	}
+
+	if ( bCompressed )
+		Mem_Free( pbuf );
 
 	// Now add waiting list item to end of buffer queue
 	p = &chan->waitlist[FRAG_FILE_STREAM];
