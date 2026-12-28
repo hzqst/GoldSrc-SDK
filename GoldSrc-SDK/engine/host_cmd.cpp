@@ -2200,6 +2200,13 @@ int LoadGamestate( char* level, int createPlayers )
 	return 1;
 }
 
+static void Host_EndFailedMapLoad( const char* mapName )
+{
+	SCR_EndLoadingPlaque();
+	COM_ExplainDisconnection( FALSE, "Couldn't start map %s. See the console for details.", mapName );
+	StopLoadingProgressBar();
+}
+
 static bool Host_Map( qboolean bIsDemo, char* mapstring, char* mapName, qboolean loadGame )
 {
 	int i;
@@ -2229,7 +2236,7 @@ static bool Host_Map( qboolean bIsDemo, char* mapstring, char* mapName, qboolean
 	if ( !mapReady )
 	{
 		Host_ClearMemory( TRUE );
-		SCR_EndLoadingPlaque();
+		Host_EndFailedMapLoad( mapName );
 		return false;
 	}
 
@@ -2240,7 +2247,7 @@ static bool Host_Map( qboolean bIsDemo, char* mapstring, char* mapName, qboolean
 		SV_ActivateServer( 0 );
 		if ( !sv.active )
 		{
-			SCR_EndLoadingPlaque();
+			Host_EndFailedMapLoad( mapName );
 			return false;
 		}
 	}
@@ -2250,7 +2257,7 @@ static bool Host_Map( qboolean bIsDemo, char* mapstring, char* mapName, qboolean
 		SV_ActivateServer( 1 );
 		if ( !sv.active )
 		{
-			SCR_EndLoadingPlaque();
+			Host_EndFailedMapLoad( mapName );
 			return false;
 		}
 
