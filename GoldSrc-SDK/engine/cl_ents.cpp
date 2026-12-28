@@ -21,6 +21,7 @@
 extern word* host_basepal;
 #endif
 
+#include <cmath>
 #include <cstdio>
 
 #include "buildslave_assert.h"
@@ -1196,6 +1197,7 @@ void CL_LinkPacketEntities()
 
 qboolean CL_EntityTeleported( cl_entity_t* ent )
 {
+	constexpr float TELEPORT_DISTANCE = 128.0f;
 	int i;
 	vec3_t delta;
 
@@ -1203,7 +1205,7 @@ qboolean CL_EntityTeleported( cl_entity_t* ent )
 
 	for ( i = 0; i < 3; i++ )
 	{
-		if ( delta[i] > 128 )
+		if ( std::fabs( delta[i] ) > TELEPORT_DISTANCE )
 			return TRUE;
 	}
 
