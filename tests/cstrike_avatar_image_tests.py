@@ -1,4 +1,4 @@
-"""Exercise the production cstrike CAvatarImage texture lifetime, the VGUI2 ImageList image ownership and the CAvatarImagePanel avatar image ownership with tracked textures and images.
+"""Exercise cstrike Steam avatar loading and texture and image ownership in the scoreboard and avatar panel.
 
 Run: python tests/cstrike_avatar_image_tests.py
 Requires a C++17 compiler; cxx_toolchain.py picks CXX, MSVC on Windows or c++.
@@ -31,6 +31,7 @@ STUBS = r'''
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <deque>
 #include <set>
 #include <vector>
 
@@ -52,15 +53,35 @@ typedef uint64_t uint64;
 class CSteamID {
 public:
  CSteamID() {}
- explicit CSteamID(uint64) {}
+ explicit CSteamID(uint64 id) : id(id) {}
  CSteamID(unsigned, unsigned, EUniverse, EAccountType) {}
+ bool IsValid() const { return id != 0; }
+ bool BIndividualAccount() const { return id != server; }
+ bool operator!=(CSteamID other) const { return id != other.id; }
+ bool operator==(CSteamID other) const { return id == other.id; }
+ static constexpr uint64 server = 100;
+ uint64 id = 0;
 };
 
-// every player has a 1x1 avatar, so a panel given a player creates a texture
-struct ISteamFriends { int GetMediumFriendAvatar(CSteamID) { return 1; } };
+struct ISteamFriends {
+ int avatar = 1;
+ std::vector<uint64> requests;
+ int GetMediumFriendAvatar(CSteamID) { return avatar; }
+ bool RequestUserInformation(CSteamID player, bool nameOnly) {
+  assert(!nameOnly);
+  requests.push_back(player.id);
+  return pending;
+ }
+ bool pending = true;
+};
 struct ISteamUtils {
- bool GetImageSize(int, uint32* width, uint32* height) { *width = *height = 1; return true; }
- bool GetImageRGBA(int, unsigned char*, int) { return true; }
+ bool pixelsReady = true;
+ bool GetImageSize(int image, uint32* width, uint32* height) {
+  if (image <= 0) return false;
+  *width = *height = 1;
+  return true;
+ }
+ bool GetImageRGBA(int, unsigned char*, int) { return pixelsReady; }
 };
 static ISteamFriends steamFriends;
 static ISteamUtils steamUtils;
@@ -68,7 +89,10 @@ static ISteamFriends* SteamFriends() { return &steamFriends; }
 static ISteamUtils* SteamUtils() { return &steamUtils; }
 
 struct VGuiLibraryPlayer_t { uint64 m_nSteamID; };
-struct IClientVGUI { VGuiLibraryPlayer_t CallEnghudGetPlayerInfo(int player) { return VGuiLibraryPlayer_t{ (uint64)player }; } };
+struct IClientVGUI {
+ uint64 occupant = 0;
+ VGuiLibraryPlayer_t CallEnghudGetPlayerInfo(int player) { return { occupant ? occupant : (uint64)player }; }
+};
 struct IViewPort { IClientVGUI* GetClientDllInterface() { return &client; } IClientVGUI client; };
 static IViewPort viewPort;
 static IViewPort* gViewPortInterface = &viewPort;
@@ -76,6 +100,13 @@ static IViewPort* gViewPortInterface = &viewPort;
 #define DECLARE_CLASS_SIMPLE_NAMED( className, baseClassName, baseMapName ) public: typedef baseClassName BaseClass
 
 namespace vgui2 {
+struct ISystem {
+ double now = 0;
+ double GetCurrentTime() { return now; }
+};
+static ISystem clock;
+static ISystem* system() { return &clock; }
+
 class IImage {
 public:
  virtual void Paint() = 0;
@@ -97,6 +128,12 @@ public:
 };
 static ISurface theSurface;
 static ISurface* surface() { return &theSurface; }
+
+struct IScheme {
+ IImage* GetImage(const char*, bool) { return nullptr; }
+};
+static IScheme theScheme;
+static IScheme* scheme() { return &theScheme; }
 
 struct Panel {};
 
@@ -124,6 +161,23 @@ public:
  T& operator[](int i) { return items[i]; }
 private:
  std::vector<T> items;
+};
+'''
+
+SCOREBOARD = r'''
+struct KeyValues {
+ int avatar = 0;
+ void SetInt(const char*, int value) { avatar = value; }
+};
+
+class CCSClientScoreBoardDialog {
+public:
+ bool m_bAvatarColumnEnabled = true;
+ vgui2::ImageList list{true};
+ vgui2::ImageList* m_pImageList = &list;
+ int m_iAvatarIndices[2] = {};
+ int GetAvatarHeightForScreenHeight(int) { return 32; }
+ void UpdatePlayerAvatar(int playerIndex, KeyValues* kv);
 };
 '''
 
@@ -248,6 +302,72 @@ static void AReplacedAvatarIsDeletedAndTheNewImageIsKept() {
  puts("PASS: an avatar panel deletes its avatar image once another image replaces it, keeps the scheme or caller image and creates a new avatar image for the next player");
 }
 
+static void MissingProfilesAreRequestedOncePerPlayer() {
+ CAvatarImage image(nullptr, nullptr), other(nullptr, nullptr);
+ const CSteamID first(1), second(2);
+ steamFriends.avatar = 0;
+ assert(!image.SetAvatarSteamID(CSteamID()));
+ assert(!image.SetAvatarSteamID(CSteamID(CSteamID::server)));
+ steamFriends.avatar = -1;
+ assert(!image.SetAvatarSteamID(first));
+ assert(steamFriends.requests.empty());
+
+ steamFriends.avatar = 0;
+ assert(!image.SetAvatarSteamID(first));
+ assert(1 == steamFriends.requests.size() && first.id == steamFriends.requests.back());
+ assert(!other.SetAvatarSteamID(first));
+ steamFriends.pending = false; // Steam knows this profile but the player has no avatar.
+ assert(!other.SetAvatarSteamID(second));
+ assert(2 == steamFriends.requests.size() && second.id == steamFriends.requests.back());
+ vgui2::clock.now = 29;
+ assert(!other.SetAvatarSteamID(second));
+ assert(!image.SetAvatarSteamID(first));
+ assert(2 == steamFriends.requests.size());
+
+ vgui2::clock.now = 30;
+ assert(!image.SetAvatarSteamID(second));
+ assert(3 == steamFriends.requests.size() && second.id == steamFriends.requests.back());
+ puts("PASS: missing player profiles request avatars, throttle per user and retry after the cooldown");
+}
+
+static void ScoreboardRefreshesTheSameSlot() {
+ CCSClientScoreBoardDialog scoreboard;
+ KeyValues row;
+ const int slot = 1;
+ viewPort.client.occupant = 10;
+ steamFriends.pending = true;
+ steamFriends.avatar = 0;
+ const auto requests = steamFriends.requests.size();
+ scoreboard.UpdatePlayerAvatar(slot, &row);
+ assert(requests + 1 == steamFriends.requests.size());
+ assert(0 < row.avatar && scoreboard.list.IsValidIndex(row.avatar));
+ auto* image = static_cast<CAvatarImage*>(scoreboard.list.GetImage(row.avatar));
+ assert(!image->IsValid());
+
+ // The medium handle arrives before the pixels. Both must be checked during the cooldown.
+ steamFriends.avatar = 7;
+ steamUtils.pixelsReady = false;
+ scoreboard.UpdatePlayerAvatar(slot, &row);
+ assert(!image->IsValid());
+ steamUtils.pixelsReady = true;
+ scoreboard.UpdatePlayerAvatar(slot, &row);
+ assert(image->IsValid());
+ const int next = nextTexture;
+ scoreboard.UpdatePlayerAvatar(slot, &row);
+ assert(next == nextTexture && requests + 1 == steamFriends.requests.size());
+
+ // A new occupant can have the same handle, or no image yet.
+ viewPort.client.occupant = 11;
+ scoreboard.UpdatePlayerAvatar(slot, &row);
+ assert(next + 1 == nextTexture);
+ steamFriends.avatar = 0;
+ scoreboard.UpdatePlayerAvatar(slot, &row);
+ assert(!image->IsValid() && requests + 2 == steamFriends.requests.size());
+ assert(image == scoreboard.list.GetImage(row.avatar));
+ assert(2 == scoreboard.list.GetImageCount()); // blank image and this slot
+ puts("PASS: the scoreboard retries missing pixels and reuses one image as the player and avatar change");
+}
+
 int main() {
  setvbuf(stdout, nullptr, _IONBF, 0);
  AnAvatarFreesItsTexture();
@@ -255,6 +375,9 @@ int main() {
  AnOwningImageListDeletesItsAvatars();
  APanelDeletesTheAvatarItCreated();
  AReplacedAvatarIsDeletedAndTheNewImageIsKept();
+ MissingProfilesAreRequestedOncePerPlayer();
+ ScoreboardRefreshesTheSameSlot();
+ assert(liveTextures.empty());
 }
 '''
 
@@ -264,6 +387,7 @@ def main():
     image_list = (ROOT / 'vgui2/controls/ImageList.cpp').read_text(encoding='utf-8')
     avatar_header = (ROOT / 'cstrike/public/game_controls/vgui_avatarimage.h').read_text(encoding='utf-8')
     avatar = (ROOT / 'cstrike/vgui2/game_controls/vgui_avatarimage.cpp').read_text(encoding='utf-8')
+    scoreboard = (ROOT / 'cstrike/cl_dll/VGUI/cstrikeclientscoreboard.cpp').read_text(encoding='utf-8')
     code = STUBS
     code += 'namespace vgui2 {\n' + declaration(image_list_header, 'class ImageList') + '\n}\n'
     code += declaration(image_list, 'class BlankImage : public vgui2::IImage') + '\n'
@@ -278,6 +402,7 @@ def main():
     code += 'class CCSClientScoreBoardDialog;\nclass CAvatarImagePanel;\n'
     code += declaration(avatar_header, 'class CAvatarImage : public vgui2::IImage') + '\n'
     code += declaration(avatar_header, 'class CAvatarImagePanel : public vgui2::ImagePanel') + '\n'
+    code += function(avatar, 'static void RequestMissingAvatar(') + '\n'
     for signature in ('CAvatarImage::CAvatarImage( vgui2::IImage* blockedImage, vgui2::IImage* friendImage )',
                       'CAvatarImage::~CAvatarImage()', 'void CAvatarImage::ClearAvatarSteamID()',
                       'void CAvatarImage::InitFromRGBA( const unsigned char* rgba, int width, int height )',
@@ -293,6 +418,7 @@ def main():
         code += function(avatar, signature) + '\n'
     # painting draws with the surface and the friend status asks Steam, neither is under test
     code += 'void CAvatarImage::Paint() {}\nvoid CAvatarImage::UpdateFriendStatus() {}\n'
+    code += SCOREBOARD + function(scoreboard, 'void CCSClientScoreBoardDialog::UpdatePlayerAvatar(') + '\n'
     code += TESTS
     with tempfile.TemporaryDirectory(prefix='goldsrc-cstrike-avatar-image-') as folder:
         folder = Path(folder)

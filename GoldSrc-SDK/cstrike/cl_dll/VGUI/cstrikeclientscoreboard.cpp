@@ -55,7 +55,7 @@ CCSClientScoreBoardDialog::CCSClientScoreBoardDialog( vgui2::Panel* parent ) : C
 	m_pBottomLeftBorderPanel = new vgui2::CBitmapImagePanel( this, "BottomLeftBorderPanel", "gfx/vgui/round_corner_small_sw" );
 	m_pBottomRightBorderPanel = new vgui2::CBitmapImagePanel( this, "BottomRightBorderPanel", "gfx/vgui/round_corner_small_se" );
 	m_pImageList = NULL;
-	memset( m_iImageAvatars, 0, sizeof( m_iImageAvatars ) );
+	memset( m_iAvatarIndices, 0, sizeof( m_iAvatarIndices ) );
 	m_pTaskLabel = new vgui2::Label( this, "TaskLabel", "" );
 	m_pTaskLabel->SetVisible( false );
 	m_pIGA = NULL;
@@ -521,32 +521,23 @@ void CCSClientScoreBoardDialog::UpdatePlayerAvatar( int playerIndex, KeyValues* 
 	if ( !m_bAvatarColumnEnabled || !kv || !SteamFriends() || !SteamUtils() || !m_pImageList )
 		return;
 	VGuiLibraryPlayer_t player = gViewPortInterface->GetClientDllInterface()->CallEnghudGetPlayerInfo( playerIndex );
-	CSteamID steamID( player.m_nSteamID );
 	if ( !player.m_nSteamID )
 		return;
-	int avatar = SteamFriends()->GetSmallFriendAvatar( steamID );
-	Avatars& cached = m_iImageAvatars[playerIndex];
-	if ( !m_pImageList->IsValidIndex( cached.m_iImageList ) || cached.m_iImageList == 0 || cached.m_iAvatar != avatar )
+
+	// The list owns one image per slot. Let it check the same medium handle it draws.
+	int& index = m_iAvatarIndices[playerIndex];
+	if ( !index || !m_pImageList->IsValidIndex( index ) )
 	{
-		int height = GetAvatarHeightForScreenHeight( -1 );
-		cached.m_iAvatar = avatar;
 		CAvatarImage* image = new CAvatarImage( vgui2::scheme()->GetImage( "resource/icon_blocked", true ),
 			vgui2::scheme()->GetImage( "resource/icon_friend_indicator_scoreboard", true ) );
-		image->SetAvatarSize( height, height );
-		image->SetAvatarSteamID( steamID );
-		cached.m_iImageList = m_pImageList->AddImage( image );
+		index = m_pImageList->AddImage( image );
 	}
-	if ( cached.m_iImageList > 0 && m_pImageList->IsValidIndex( cached.m_iImageList ) )
-	{
-		kv->SetInt( "avatar", cached.m_iImageList );
-		CAvatarImage* image = static_cast<CAvatarImage*>( m_pImageList->GetImage( cached.m_iImageList ) );
-		if ( image )
-		{
-			int height = GetAvatarHeightForScreenHeight( -1 );
-			image->SetAvatarSize( height, height );
-			image->UpdateFriendStatus();
-		}
-	}
+
+	CAvatarImage* image = static_cast<CAvatarImage*>( m_pImageList->GetImage( index ) );
+	image->SetAvatarSteamID( CSteamID( player.m_nSteamID ) );
+	const int height = GetAvatarHeightForScreenHeight( -1 );
+	image->SetAvatarSize( height, height );
+	kv->SetInt( "avatar", index );
 }
 
 void CCSClientScoreBoardDialog::Update( const char* servername, bool teamplay, bool spectator )
@@ -713,7 +704,7 @@ void CCSClientScoreBoardDialog::ApplySchemeSettings( vgui2::IScheme* scheme )
 	vgui2::ImageList* oldImageList = m_pImageList;
 	// the list holds only the avatar images UpdatePlayerAvatar creates, so it deletes them
 	m_pImageList = new vgui2::ImageList( true );
-	memset( m_iImageAvatars, 0, sizeof( m_iImageAvatars ) );
+	memset( m_iAvatarIndices, 0, sizeof( m_iAvatarIndices ) );
 	m_pPlayerList->SetImageList( m_pImageList, false );
 	delete oldImageList;
 }

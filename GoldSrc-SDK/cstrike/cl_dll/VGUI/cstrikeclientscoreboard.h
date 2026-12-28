@@ -8,6 +8,7 @@
 #pragma once
 
 #include "game_controls/ClientScoreBoardDialog.h"
+#include "global_consts.h"
 
 struct cvar_s;
 namespace vgui2
@@ -68,11 +69,6 @@ private:
 		CSTRIKE_MAX_WIDTH = 509
 	};
 	enum { CSTRIKE_AVATAR_HEIGHT = 32 };
-	struct Avatars
-	{
-		int m_iAvatar;
-		int m_iImageList;
-	};
 	enum
 	{
 		SCOREBOARD_SHOW_DISABLED,
@@ -96,7 +92,7 @@ private:
 	vgui2::Label* m_pTaskLabel;
 	vgui2::Panel* m_pIGA;
 	vgui2::ImageList* m_pImageList;
-	Avatars m_iImageAvatars[65];
+	int m_iAvatarIndices[MAX_PLAYERS + 1];
 	int m_iPlayersToShow;
 	cvar_s* m_pShowHealth;
 	bool m_bHealthColumnEnabled;
