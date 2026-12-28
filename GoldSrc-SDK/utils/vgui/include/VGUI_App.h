@@ -123,8 +123,9 @@ protected:
 	Cursor*           _cursor[Cursor::dc_last];
 	Cursor*           _cursorOveride;
 private:
-	long              _nextTickMillis;
-	long              _minimumTickMillisInterval;
+	// Use the same counters as the library so _ownScheme stays at the same offset on LP64.
+	int               _nextTickMillis;
+	int               _minimumTickMillisInterval;
 #if VGUI_ABI_COMPAT_MODE != 1
 	// Holds the scheme App makes, which reset restores instead of leaking it
 	// for a new one; it is freed with the App. A copy makes its own and an
