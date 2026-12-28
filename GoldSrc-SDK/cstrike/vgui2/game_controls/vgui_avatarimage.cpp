@@ -2,8 +2,10 @@
 #include "iviewport.h"
 #include "vgui_controls/Controls.h"
 #include "vgui/ISurface.h"
+#include "vgui/ISystem.h"
 #include "isteamfriends.h"
 #include "isteamutils.h"
+#include <deque>
 #include <stdlib.h>
 
 CAvatarImage::CAvatarImage( vgui2::IImage* blockedImage, vgui2::IImage* friendImage )
@@ -25,6 +27,7 @@ CAvatarImage::~CAvatarImage()
 void CAvatarImage::ClearAvatarSteamID()
 {
 	m_bValid = false;
+	m_iAvatarHandle = 0;
 	m_bBlockedFriend = false;
 	m_bFriend = false;
 	m_nY = 0;
@@ -32,24 +35,68 @@ void CAvatarImage::ClearAvatarSteamID()
 	m_SteamID = CSteamID( 0, k_unSteamUserDefaultInstance, k_EUniverseInvalid, k_EAccountTypeInvalid );
 }
 
+// Steam may not know a non-friend yet. A player with no avatar also returns zero,
+// so share a short cooldown across all the images showing the same player.
+static void RequestMissingAvatar( ISteamFriends* friends, CSteamID steamID )
+{
+	struct Request
+	{
+		CSteamID player;
+		double expires;
+	};
+
+	static std::deque<Request> requests;
+	constexpr double retrySeconds = 30.0;
+	const double now = vgui2::system()->GetCurrentTime();
+	while ( !requests.empty() && requests.front().expires <= now )
+		requests.pop_front();
+
+	for ( const auto& request : requests )
+	{
+		if ( request.player == steamID )
+			return;
+	}
+
+	friends->RequestUserInformation( steamID, false );
+	Request& request = requests.emplace_back();
+	request.player = steamID;
+	request.expires = now + retrySeconds;
+}
+
 bool CAvatarImage::SetAvatarSteamID( CSteamID steamID )
 {
-	ClearAvatarSteamID();
-	if ( SteamFriends() && SteamUtils() )
+	ISteamFriends* friends = SteamFriends();
+	ISteamUtils* utils = SteamUtils();
+	if ( !friends || !utils || !steamID.IsValid() || !steamID.BIndividualAccount() )
 	{
+		ClearAvatarSteamID();
+		return false;
+	}
+
+	const int image = friends->GetMediumFriendAvatar( steamID );
+	if ( !image )
+		RequestMissingAvatar( friends, steamID );
+
+	if ( m_SteamID != steamID || m_iAvatarHandle != image )
+	{
+		ClearAvatarSteamID();
 		m_SteamID = steamID;
-		int image = SteamFriends()->GetMediumFriendAvatar( steamID );
+		m_iAvatarHandle = image;
+	}
+	// The handle can be available before the pixels. Retry until the upload succeeds.
+	if ( image > 0 && !m_bValid )
+	{
 		uint32 width, height;
-		if ( SteamUtils()->GetImageSize( image, &width, &height ) )
+		if ( utils->GetImageSize( image, &width, &height ) )
 		{
 			unsigned int size = 4 * height * width;
 			unsigned char* rgba = (unsigned char*)malloc( size );
-			if ( SteamUtils()->GetImageRGBA( image, rgba, (int)size ) )
+			if ( rgba && utils->GetImageRGBA( image, rgba, (int)size ) )
 				InitFromRGBA( rgba, (int)width, (int)height );
 			free( rgba );
 		}
-		UpdateFriendStatus();
 	}
+	UpdateFriendStatus();
 	return m_bValid;
 }
 

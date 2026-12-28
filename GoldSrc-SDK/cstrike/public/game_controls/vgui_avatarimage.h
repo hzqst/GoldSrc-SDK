@@ -51,6 +51,7 @@ public:
 private:
 	Color m_Color;
 	int m_iTextureID;
+	int m_iAvatarHandle;
 	int m_nX;
 	int m_nY;
 	int m_nWide;
