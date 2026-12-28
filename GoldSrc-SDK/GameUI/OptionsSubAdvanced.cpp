@@ -154,10 +154,7 @@ void COptionsSubAdvanced::OnButtonChecked( KeyValues* data )
 		if ( state != addons )
 			OnDataChanged();
 	}
-	else if ( panel == m_pDetailTextures )
-	{
-		OnDataChanged();
-	}
+	// The detail texture toggle sends ControlModified itself when its value changes.
 }
 
 //-----------------------------------------------------------------------------

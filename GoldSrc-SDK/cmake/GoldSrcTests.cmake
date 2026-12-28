@@ -100,6 +100,7 @@ foreach(name IN ITEMS
 		gameui_list_keyvalues
 		gameui_logo_wad
 		gameui_music_manager
+		gameui_options_apply
 		gameui_options_command
 		gameui_platform_modules
 		gameui_player_list
