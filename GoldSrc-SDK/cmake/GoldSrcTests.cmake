@@ -141,6 +141,7 @@ foreach(name IN ITEMS
 		particleman_visibility
 		perf_counter_init
 		playback_demo_commands
+		resource_download_names
 		scoreboard_selection
 		scorepanel_talk_format
 		sequence_info_null_model

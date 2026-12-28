@@ -723,7 +723,7 @@ void CL_ProcessFile( qboolean successfully_received, const char* filename )
 			if ( Q_memcmp( p->rgucMD5_hash, md5, sizeof( md5 ) ) )
 				continue;
 		}
-		else if ( Q_strcasecmp( p->szFileName, p->type == t_generic ? filename : pfilename ) )
+		else if ( Q_strcasecmp( p->szFileName, p->type == t_sound ? pfilename : filename ) )
 		{
 			continue;
 		}
