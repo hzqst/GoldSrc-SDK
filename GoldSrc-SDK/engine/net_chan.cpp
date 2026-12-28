@@ -1204,7 +1204,7 @@ int Netchan_CreateFileFragments( qboolean, netchan_t* chan, char* filename )
 		{
 			remaining = FS_Size( hfile );
 			FS_Close( hfile );
-			bCompressed = TRUE;
+			bCompressed = remaining > 0;
 		}
 	}
 
@@ -1216,6 +1216,14 @@ int Netchan_CreateFileFragments( qboolean, netchan_t* chan, char* filename )
 	}
 
 	filesize = FS_Size( handle );
+	// An empty queue sends no fragments. Let the caller send svc_filetxferfailed.
+	if ( filesize <= 0 )
+	{
+		FS_Close( handle );
+		Con_Printf( "Warning:  File %s is empty, unable to transfer\n", filename );
+		return 0;
+	}
+
 	if ( (float)filesize > sv_filetransfermaxsize.value )
 	{
 		FS_Close( handle );

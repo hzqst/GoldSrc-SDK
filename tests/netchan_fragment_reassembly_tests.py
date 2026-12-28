@@ -280,6 +280,17 @@ static void TestFileCreation()
         }
     }
     g_cachedCompressed = false;
+    // A successful disk request must produce a fragment or the client waits forever.
+    g_fileData.clear();
+    sv_filetransfercompression.value = 0;
+    for (bool cached : {false, true}) {
+        g_cachedCompressed = cached;
+        netchan_t empty;
+        assert(0 == Netchan_CreateFileFragments(TRUE, &empty, filename));
+        assert(nullptr == empty.waitlist[FRAG_FILE_STREAM]);
+        assert(0 == g_openFiles && 0 == g_liveAllocs);
+    }
+    g_cachedCompressed = false;
     // Empty buffers remain a no-op.
     netchan_t chan;
     Netchan_CreateFileFragmentsFromBuffer(FALSE, &chan, filename, nullptr, 0);
