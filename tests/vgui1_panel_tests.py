@@ -71,12 +71,6 @@ PLATFORM_STUBS = r'''
 
 using namespace vgui;
 
-#if defined( _WIN32 )
-typedef bool RegistryResult;
-#else
-typedef int RegistryResult;
-#endif
-
 void App::platTick() {}
 void App::setCursorPos( int, int ) {}
 void App::getCursorPos( int& x, int& y ) { x = 0; y = 0; }
@@ -85,10 +79,10 @@ long App::getTimeMillis() { return 0; }
 void App::setClipboardText( const char*, int ) {}
 int App::getClipboardTextCount() { return 0; }
 int App::getClipboardText( int, char*, int ) { return 0; }
-RegistryResult App::setRegistryString( const char*, const char* ) { return false; }
-RegistryResult App::getRegistryString( const char*, char*, int ) { return false; }
-RegistryResult App::setRegistryInteger( const char*, int ) { return false; }
-RegistryResult App::getRegistryInteger( const char*, int& ) { return false; }
+bool App::setRegistryString( const char*, const char* ) { return false; }
+bool App::getRegistryString( const char*, char*, int ) { return false; }
+bool App::setRegistryInteger( const char*, int ) { return false; }
+bool App::getRegistryInteger( const char*, int& ) { return false; }
 App* App::getInstance() { return _instance; }
 // A default cursor without a bitmap, which ~Cursor can free.
 Cursor::Cursor( DefaultCursor dc ) { privateInit( NULL, 0, 0 ); _dc = dc; }

@@ -56,24 +56,24 @@ int App::getClipboardText( int, char*, int )
 	return 0;
 }
 
-int App::getRegistryString( const char*, char*, int )
+bool App::getRegistryString( const char*, char*, int )
 {
-	return 0;
+	return false;
 }
 
-int App::setRegistryString( const char*, const char* )
+bool App::setRegistryString( const char*, const char* )
 {
-	return 0;
+	return false;
 }
 
-int App::setRegistryInteger( const char*, int )
+bool App::setRegistryInteger( const char*, int )
 {
-	return 0;
+	return false;
 }
 
-int App::getRegistryInteger( const char*, int& )
+bool App::getRegistryInteger( const char*, int& )
 {
-	return 0;
+	return false;
 }
 
 App* App::getInstance()
