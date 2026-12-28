@@ -238,7 +238,7 @@ static void SV_CreateCustomizationList( client_t* pHost )
 	customization_t* pCust;
 	int nLumps;
 
-	pHost->customdata.pNext = NULL;
+	COM_ClearCustomizationList( &pHost->customdata, false );
 
 	for ( pResource = pHost->resourcesonhand.pNext; pResource != &pHost->resourcesonhand; pResource = pResource->pNext )
 	{
@@ -316,11 +316,11 @@ void SV_RegisterResources()
 	pHost = host_client;
 	pHost->uploading = FALSE;
 
-	for ( pResource = pHost->resourcesonhand.pNext; pResource != &pHost->resourcesonhand; pResource = pResource->pNext )
-	{
+	if ( pHost->resourcesonhand.pNext != &pHost->resourcesonhand )
 		SV_CreateCustomizationList( pHost );
+
+	for ( pResource = pHost->resourcesonhand.pNext; pResource != &pHost->resourcesonhand; pResource = pResource->pNext )
 		SV_Customization( pHost, pResource, TRUE );
-	}
 
 	host_client = pHost;
 }

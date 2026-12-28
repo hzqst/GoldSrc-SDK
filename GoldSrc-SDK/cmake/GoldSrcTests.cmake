@@ -144,6 +144,7 @@ foreach(name IN ITEMS
 		scoreboard_selection
 		scorepanel_talk_format
 		sequence_info_null_model
+		server_customization
 		server_datagram_capacity
 		server_file_consistency
 		server_model
