@@ -125,6 +125,7 @@ foreach(name IN ITEMS
 		mixer_failure
 		mod_save_weapon_bounds
 		monster_relationship_vehicle
+		mouse_filter_reset
 		netapi_serverinfo
 		netchan_file_decompress
 		netchan_fragment_reassembly

@@ -323,6 +323,9 @@ void CL_DLLEXPORT IN_Accumulate()
 
 void CL_DLLEXPORT IN_ClearStates()
 {
+	// m_filter blends the previous sample into the next mouse movement.
+	old_mouse_x = old_mouse_y = 0;
+
 	if ( !mouseactive )
 		return;
 	mx_accum = 0;
