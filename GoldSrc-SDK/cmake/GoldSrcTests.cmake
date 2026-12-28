@@ -84,6 +84,7 @@ foreach(name IN ITEMS
 		engine_save_recovery
 		engine_save_restore
 		engine_stufftext
+		entity_teleport
 		file_read_length
 		filesystem_pack_close
 		func_tank_controller
