@@ -73,6 +73,7 @@ struct netchan_t {
 static byte g_netMsgBuf[256];
 static sizebuf_t net_message = { "net_message", 0, g_netMsgBuf, sizeof(g_netMsgBuf), 0 };
 static int msg_readcount = 0;
+static bool msg_badread;
 static qboolean g_bIsDedicatedServer = FALSE;
 static struct { float value = 1.0f; } cl_allow_download;
 
@@ -81,8 +82,7 @@ static bool g_failNextMalloc = false;
 static int g_bzResult = BZ_OK;
 static int g_bzCalls = 0;
 static std::string g_bzOutput;
-static int g_openCalls = 0;
-static int g_writeCalls = 0;
+static int g_saveCalls = 0;
 static std::string g_writtenData;
 
 static void* Mem_Malloc(size_t n)
@@ -109,18 +109,12 @@ static void COM_FixSlashes(char*) {}
 static bool Host_IsServerActive() { return false; }
 static bool IsSafeFileToDownload(const char*) { return true; }
 static bool FS_FileExists(const char*) { return false; }
-static void FS_CreateDirHierarchy(const char*, const char*) {}
-static FileHandle_t FS_OpenPathID(const char*, const char*, const char*)
+static bool FS_SaveDownload(const char*, const void* data, int size)
 {
-    ++g_openCalls;
-    return reinterpret_cast<FileHandle_t>(1);
+    ++g_saveCalls;
+    g_writtenData.assign(static_cast<const char*>(data), static_cast<size_t>(size));
+    return true;
 }
-static void FS_Write(const void* data, int size, int count, FileHandle_t)
-{
-    ++g_writeCalls;
-    g_writtenData.assign(static_cast<const char*>(data), static_cast<size_t>(size * count));
-}
-static void FS_Close(FileHandle_t) {}
 
 static void SZ_Clear(sizebuf_t* sb) { sb->cursize = 0; sb->flags &= ~FSB_OVERFLOWED; }
 static void SZ_Write(sizebuf_t* sb, const void* src, int length)
@@ -129,7 +123,7 @@ static void SZ_Write(sizebuf_t* sb, const void* src, int length)
     std::memcpy(sb->data + sb->cursize, src, length);
     sb->cursize += length;
 }
-static void MSG_BeginReading() { msg_readcount = 0; }
+static void MSG_BeginReading() { msg_readcount = 0; msg_badread = false; }
 static char* MSG_ReadString()
 {
     static char out[256];
@@ -140,11 +134,16 @@ static char* MSG_ReadString()
         ++msg_readcount;
     }
     if (msg_readcount < net_message.cursize) ++msg_readcount;
+    else msg_badread = true;
     out[i] = 0;
     return out;
 }
 static int MSG_ReadLong()
 {
+    if (msg_readcount + 4 > net_message.cursize) {
+        msg_badread = true;
+        return -1;
+    }
     unsigned v = 0;
     for (int i = 0; i < 4; ++i)
         v |= static_cast<unsigned>(net_message.data[msg_readcount++]) << (i * 8);
@@ -163,17 +162,46 @@ static int BZ2_bzBuffToBuffDecompress(char* dest, unsigned int* destLen, char*, 
     *destLen = static_cast<unsigned int>(g_bzOutput.size());
     return BZ_OK;
 }
+
+enum { t_generic, t_sound, ca_disconnected, RES_WASMISSING = 1, RES_CUSTOM = 2, MD5_DIGEST_BYTES = 16 };
+#define Q_memset std::memset
+#define Q_memcmp std::memcmp
+#define Q_strnicmp std::strncmp
+#define Q_strcasecmp std::strcmp
+#define CL_CleanFileName(name) (name)
+#define COM_HexConvert(...) ((void)0)
+#define HPAK_AddLump(...) ((void)0)
+#define CL_RegisterCustomization(...) ((void)0)
+#define Netchan_CreateFragments(...) ((void)0)
+#define Netchan_FragSend(...) ((void)0)
+struct resource_t {
+    resource_t* pNext;
+    const char* szFileName;
+    int type, ucFlags, nDownloadSize;
+    byte rgucMD5_hash[MD5_DIGEST_BYTES];
+};
+static struct { resource_t resourcesneeded; } cl;
+static struct { int state; netchan_t netchan; } cls;
+static int registrations;
+static bool CL_PrecacheResources() { return true; }
+static void CL_RegisterResources(sizebuf_t*) { ++registrations; }
+static void CL_MoveToOnHandList(resource_t* item) { cl.resourcesneeded.pNext = item->pNext; }
+static const char gDownloadFile[] = "";
+static char szStatus[128];
+static void SetSecondaryProgressBarText(const char*) {}
+static void SetSecondaryProgressBar(float) {}
 '''
 
 TESTS = r'''
-static void SetupCompressedFile(netchan_t& chan, const char* filename, unsigned int declaredSize)
+static void SetupFile(netchan_t& chan, const char* filename, unsigned int declaredSize,
+                                const char* format = "bz2")
 {
     std::vector<byte> chunk;
     auto pushStr = [&](const char* s) {
         chunk.insert(chunk.end(), reinterpret_cast<const byte*>(s), reinterpret_cast<const byte*>(s) + std::strlen(s) + 1);
     };
     pushStr(filename);
-    pushStr("bz2");
+    pushStr(format);
     for (int i = 0; i < 4; ++i)
         chunk.push_back(static_cast<byte>((declaredSize >> (i * 8)) & 0xFF));
     chunk.insert(chunk.end(), { 'B', 'Z', 'h', '9', 0x11, 0x22 });
@@ -195,23 +223,97 @@ static void ResetCounters()
     g_bzResult = BZ_OK;
     g_bzCalls = 0;
     g_bzOutput.clear();
-    g_openCalls = 0;
-    g_writeCalls = 0;
+    g_saveCalls = 0;
     g_writtenData.clear();
 }
 
 int main()
 {
+    // The file stream reports failures only for accepted filenames, once per transfer.
+    {
+        netchan_t chan;
+        SetupFile(chan, "maps/short.bsp", 7, "uncompressed");
+        assert(FALSE == Netchan_CopyFileFragments(&chan));
+        assert(0 == g_saveCalls && 0 == g_liveAllocs);
+        assert(0 == std::strcmp("maps/short.bsp", chan.incomingfilename));
+        assert(FALSE == Netchan_CopyFileFragments(&chan));
+        assert(!chan.incomingfilename[0]);
+
+        SetupFile(chan, "maps/long.bsp", 5, "uncompressed");
+        assert(FALSE == Netchan_CopyFileFragments(&chan));
+        assert(0 == g_saveCalls && 0 == g_liveAllocs);
+
+        SetupFile(chan, "maps/incomplete.bsp", 6, "uncompressed");
+        chan.incomingbufs[FRAG_FILE_STREAM]->frag_message.cursize = 4;
+        assert(FALSE == Netchan_CopyFileFragments(&chan));
+        assert(!chan.incomingfilename[0] && !g_saveCalls && !g_liveAllocs);
+
+        cl_allow_download.value = 0;
+        SetupFile(chan, "maps/disabled.bsp", 6, "uncompressed");
+        assert(FALSE == Netchan_CopyFileFragments(&chan));
+        assert(0 == std::strcmp("maps/disabled.bsp", chan.incomingfilename));
+        SetupFile(chan, "../ignored", 6, "uncompressed");
+        assert(FALSE == Netchan_CopyFileFragments(&chan));
+        assert(!chan.incomingfilename[0] && !g_saveCalls && !g_liveAllocs);
+        cl_allow_download.value = 1;
+
+        SetupFile(chan, "maps/valid.bsp", 6, "uncompressed");
+        assert(TRUE == Netchan_CopyFileFragments(&chan));
+        assert(6 == g_writtenData.size() && 0 == g_liveAllocs);
+
+        // Older servers can split a tiny file before the size field.
+        SetupFile(chan, "small.wad", 6, "uncompressed");
+        auto* head = chan.incomingbufs[FRAG_FILE_STREAM];
+        head->frag_message.cursize -= 10;
+        auto* tail = static_cast<fragbuf_t*>(Mem_ZeroMalloc(sizeof(fragbuf_t)));
+        tail->frag_message.data = tail->frag_message_buf;
+        tail->frag_message.cursize = 1;
+        tail->frag_message_buf[0] = 'x';
+        head->next = tail;
+        assert(TRUE == Netchan_CopyFileFragments(&chan));
+        assert("x" == g_writtenData && !g_liveAllocs);
+    }
+
+    // Exercise the client's actual packet dispatch. Unrelated failures must not
+    // start registration before the list arrives or repeat it after signon.
+    {
+        auto& head = cl.resourcesneeded;
+        auto fail = [](const char* name) {
+            SetupFile(cls.netchan, name, 7, "uncompressed");
+            DispatchFile();
+            assert(!g_liveAllocs);
+        };
+        fail("early.dat");
+        head.pNext = &head;
+        fail("unknown.dat");
+        assert(0 == registrations);
+        resource_t second{&head, "second.dat", t_generic, RES_WASMISSING};
+        resource_t first{&second, "first.dat", t_generic, RES_WASMISSING};
+        head.pNext = &first;
+        fail("!MD5short");
+        assert(&first == head.pNext && 0 == registrations);
+        fail("first.dat");
+        assert(&second == head.pNext && 0 == registrations);
+        assert(RES_WASMISSING == first.ucFlags);
+        cl_allow_download.value = 0;
+        fail("second.dat");
+        cl_allow_download.value = 1;
+        assert(&head == head.pNext && 1 == registrations);
+        assert(RES_WASMISSING == second.ucFlags);
+        fail("second.dat");
+        DispatchFile();
+        assert(1 == registrations);
+    }
+
     // 1. Declared uncompressedSize == 0 is rejected without calling BZ2 or writing a file.
     {
         ResetCounters();
         netchan_t chan;
-        SetupCompressedFile(chan, "maps/zero.bsp", 0);
+        SetupFile(chan, "maps/zero.bsp", 0);
 
         assert(FALSE == Netchan_CopyFileFragments(&chan));
         assert(0 == g_bzCalls);
-        assert(0 == g_openCalls);
-        assert(0 == g_writeCalls);
+        assert(0 == g_saveCalls);
         assert(nullptr == chan.incomingbufs[FRAG_FILE_STREAM]);
         assert(FALSE == chan.incomingready[FRAG_FILE_STREAM]);
         assert(0 == net_message.cursize);
@@ -223,13 +325,12 @@ int main()
     {
         ResetCounters();
         netchan_t chan;
-        SetupCompressedFile(chan, "maps/oom.bsp", 1024);
+        SetupFile(chan, "maps/oom.bsp", 1024);
         g_failNextMalloc = true;
 
         assert(FALSE == Netchan_CopyFileFragments(&chan));
         assert(0 == g_bzCalls);
-        assert(0 == g_openCalls);
-        assert(0 == g_writeCalls);
+        assert(0 == g_saveCalls);
         assert(nullptr == chan.incomingbufs[FRAG_FILE_STREAM]);
         assert(FALSE == chan.incomingready[FRAG_FILE_STREAM]);
         assert(0 == g_liveAllocs);
@@ -239,13 +340,12 @@ int main()
     {
         ResetCounters();
         netchan_t chan;
-        SetupCompressedFile(chan, "maps/corrupt.bsp", 64);
+        SetupFile(chan, "maps/corrupt.bsp", 64);
         g_bzResult = BZ_DATA_ERROR;
 
         assert(FALSE == Netchan_CopyFileFragments(&chan));
         assert(1 == g_bzCalls);
-        assert(0 == g_openCalls);
-        assert(0 == g_writeCalls);
+        assert(0 == g_saveCalls);
         assert(nullptr == chan.incomingbufs[FRAG_FILE_STREAM]);
         assert(FALSE == chan.incomingready[FRAG_FILE_STREAM]);
         assert(0 == g_liveAllocs);
@@ -260,7 +360,7 @@ int main()
         chan.tempbuffer = prior;
         chan.tempbuffersize = 4;
 
-        SetupCompressedFile(chan, "!MD5abc", 64);
+        SetupFile(chan, "!MD5abc", 64);
         g_bzResult = BZ_OUTBUFF_FULL;
 
         assert(FALSE == Netchan_CopyFileFragments(&chan));
@@ -277,14 +377,13 @@ int main()
     {
         ResetCounters();
         netchan_t chan;
-        SetupCompressedFile(chan, "maps/short.bsp", 32);
+        SetupFile(chan, "maps/short.bsp", 32);
         g_bzResult = BZ_OK;
         g_bzOutput = "too-short";
 
         assert(FALSE == Netchan_CopyFileFragments(&chan));
         assert(1 == g_bzCalls);
-        assert(0 == g_openCalls);
-        assert(0 == g_writeCalls);
+        assert(0 == g_saveCalls);
         assert(nullptr == chan.incomingbufs[FRAG_FILE_STREAM]);
         assert(FALSE == chan.incomingready[FRAG_FILE_STREAM]);
         assert(0 == g_liveAllocs);
@@ -299,7 +398,7 @@ int main()
         chan.tempbuffer = prior;
         chan.tempbuffersize = 4;
 
-        SetupCompressedFile(chan, "!MD5short", 32);
+        SetupFile(chan, "!MD5short", 32);
         g_bzResult = BZ_OK;
         g_bzOutput = "too-short";
 
@@ -318,13 +417,12 @@ int main()
         ResetCounters();
         netchan_t chan;
         g_bzOutput = "hello-uncompressed";
-        SetupCompressedFile(chan, "maps/good.bsp", static_cast<unsigned int>(g_bzOutput.size()));
+        SetupFile(chan, "maps/good.bsp", static_cast<unsigned int>(g_bzOutput.size()));
         g_bzResult = BZ_OK;
 
         assert(TRUE == Netchan_CopyFileFragments(&chan));
         assert(1 == g_bzCalls);
-        assert(1 == g_openCalls);
-        assert(1 == g_writeCalls);
+        assert(1 == g_saveCalls);
         assert(std::string("hello-uncompressed") == g_writtenData);
         assert(nullptr == chan.incomingbufs[FRAG_FILE_STREAM]);
         assert(FALSE == chan.incomingready[FRAG_FILE_STREAM]);
@@ -335,10 +433,15 @@ int main()
 
 
 def main():
+    client = (ROOT / 'cl_main.cpp').read_text(encoding='utf-8')
+    start = client.index('if ( Netchan_CopyFileFragments( &cls.netchan ) )')
+    dispatch = client[start:client.index('\n\t}', start)]
     production = [
         extract('net_chan.cpp', 'void Netchan_FlushIncoming( netchan_t* chan, int stream )'),
         extract('net_chan.cpp', 'static void Netchan_DropCopiedFileFragments( netchan_t* chan )'),
         extract('net_chan.cpp', 'qboolean Netchan_CopyFileFragments( netchan_t* chan )'),
+        extract('cl_main.cpp', 'void CL_ProcessFile( qboolean successfully_received, const char* filename )\n'),
+        'static void DispatchFile() {\n' + dispatch + '\n}',
     ]
 
     with tempfile.TemporaryDirectory(prefix='goldsrc-netchan-decompress-') as folder:
@@ -347,7 +450,7 @@ def main():
         source.write_text('\n'.join([STUBS, *production, TESTS]), encoding='utf-8')
         executable = compile_program([source], work / 'test', sanitizers=['address', 'undefined'])
         subprocess.run([str(executable)], cwd=work, check=True)
-    print('PASS: Netchan_CopyFileFragments rejects invalid decompression and allocation failures')
+    print('PASS: file receive, decompression, size checks and signon after failed transfers')
 
 
 if __name__ == '__main__':

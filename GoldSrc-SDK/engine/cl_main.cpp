@@ -732,10 +732,12 @@ void CL_ProcessFile( qboolean successfully_received, const char* filename )
 	if ( !Q_strnicmp( filename, "sound/", Q_strlen( "sound/" ) ) )
 		pfilename = filename + Q_strlen( "sound/" );
 
-	for ( p = cl.resourcesneeded.pNext; p != &cl.resourcesneeded; p = p->pNext )
+	for ( p = cl.resourcesneeded.pNext; p && p != &cl.resourcesneeded; p = p->pNext )
 	{
 		if ( !Q_strnicmp( filename, "!MD5", 4 ) )
 		{
+			if ( std::strlen( pfilename + 4 ) != sizeof( md5 ) * 2 )
+				continue;
 			COM_HexConvert( pfilename + 4, sizeof( md5 ) * 2, md5 );
 			if ( Q_memcmp( p->rgucMD5_hash, md5, sizeof( md5 ) ) )
 				continue;
@@ -748,7 +750,7 @@ void CL_ProcessFile( qboolean successfully_received, const char* filename )
 		if ( successfully_received )
 			p->ucFlags &= ~RES_WASMISSING;
 
-		if ( filename[0] == '!' && cls.netchan.tempbuffer )
+		if ( successfully_received && filename[0] == '!' && cls.netchan.tempbuffer )
 		{
 			if ( p->nDownloadSize != cls.netchan.tempbuffersize )
 			{
@@ -771,6 +773,11 @@ void CL_ProcessFile( qboolean successfully_received, const char* filename )
 		CL_MoveToOnHandList( p );
 		break;
 	}
+
+	// A failure can precede the resource list or arrive after registration.
+	// Only the last outstanding request can advance signon.
+	if ( !successfully_received && ( !p || p == &cl.resourcesneeded ) )
+		return;
 
 	if ( cls.state == ca_disconnected )
 		return;
@@ -1318,6 +1325,11 @@ void CL_ReadPackets()
 
 			// Remove from resource request stuff.
 			CL_ProcessFile( TRUE, cls.netchan.incomingfilename );
+		}
+		else if ( cls.netchan.incomingfilename[0] )
+		{
+			// Retire the request just as svc_filetxferfailed would.
+			CL_ProcessFile( FALSE, cls.netchan.incomingfilename );
 		}
 	}
 

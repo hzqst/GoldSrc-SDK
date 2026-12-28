@@ -87,6 +87,7 @@ struct netchan_t {
 static byte g_netMsgBuf[256];
 static sizebuf_t net_message = { "net_message", 0, g_netMsgBuf, sizeof(g_netMsgBuf), 0 };
 static int msg_readcount = 0;
+static bool msg_badread;
 static qboolean g_bIsDedicatedServer = FALSE;
 static struct { float value = 1.0f; } cl_allow_download;
 
@@ -116,12 +117,8 @@ static void COM_FixSlashes(char*) {}
 static bool Host_IsServerActive() { return false; }
 static bool IsSafeFileToDownload(const char*) { return true; }
 static bool FS_FileExists(const char*) { return false; }
-static void FS_CreateDirHierarchy(const char*, const char*) {}
-static FileHandle_t FS_OpenPathID(const char*, const char*, const char*)
-{
-    return g_openSucceeds ? reinterpret_cast<FileHandle_t>(1) : nullptr;
-}
 static void FS_Write(const void*, int, int, FileHandle_t) {}
+static bool FS_SaveDownload(const char*, const void*, int) { return g_openSucceeds; }
 static void FS_Close(FileHandle_t) { --g_openFiles; }
 static const char* NET_AdrToString(int) { return "test"; }
 static int32 FS_GetFileTime(const char* name)
@@ -351,7 +348,7 @@ int main()
         assert(0 == g_liveAllocs);
     }
 
-    // 3. Netchan_CopyFileFragments: FS_OpenPathID failure does NOT double-free fragments and does NOT leak buffer.
+    // 3. Netchan_CopyFileFragments: disk write failure does NOT double-free fragments and does NOT leak buffer.
     {
         netchan_t chan;
         std::vector<byte> chunk;

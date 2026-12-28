@@ -23,6 +23,7 @@ void			FS_GetInterfaceVersion( char* version, int maxLength );
 void			FS_AddSearchPath( const char* path, const char* pathID );
 void			FS_CreateDirHierarchy( const char* path, const char* pathID );
 void			FS_RemoveFile( const char* path, const char* pathID );
+bool			FS_SaveDownload( const char* filename, const void* data, int size );
 void			FS_Rename( const char* originalName, const char* newName );
 void			FS_Unlink( const char* filename );
 int				FS_FileExists( const char* filename );

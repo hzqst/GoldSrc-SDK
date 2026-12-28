@@ -912,8 +912,6 @@ qboolean Netchan_CopyFileFragments( netchan_t* chan )
 	fragbuf_t *p, *n;
 	char filename[MAX_PATH];
 	char compressor[32];
-	char filedir[MAX_PATH];
-	char* pszFileName;
 	qboolean bCompressed;
 	unsigned int uncompressedSize;
 	unsigned int filesize;
@@ -922,8 +920,9 @@ qboolean Netchan_CopyFileFragments( netchan_t* chan )
 	byte* data;
 	char* buffer;
 	char* uncompressed;
-	FileHandle_t handle;
 
+	// A failed transfer has a validated name. Idle or rejected input has none.
+	chan->incomingfilename[0] = 0;
 	if ( !chan->incomingready[FRAG_FILE_STREAM] )
 		return FALSE;
 
@@ -939,7 +938,13 @@ qboolean Netchan_CopyFileFragments( netchan_t* chan )
 	MSG_BeginReading();
 	SZ_Write( &net_message, p->frag_message.data, p->frag_message.cursize );
 
-	Q_strncpy( filename, MSG_ReadString(), sizeof( filename ) - 1 );
+	const char* receivedName = MSG_ReadString();
+	if ( msg_badread || std::strlen( receivedName ) >= sizeof( filename ) )
+	{
+		Netchan_FlushIncoming( chan, FRAG_FILE_STREAM );
+		return FALSE;
+	}
+	Q_strncpy( filename, receivedName, sizeof( filename ) );
 	filename[sizeof( filename ) - 1] = 0;
 
 	Q_strncpy( compressor, MSG_ReadString(), sizeof( compressor ) - 1 );
@@ -947,13 +952,6 @@ qboolean Netchan_CopyFileFragments( netchan_t* chan )
 
 	bCompressed = _stricmp( compressor, "bz2" ) == 0;
 	uncompressedSize = MSG_ReadLong();
-
-	if ( !g_bIsDedicatedServer && !Host_IsServerActive() && !cl_allow_download.value )
-	{
-		Con_Printf( "File fragment received but cl_allow_download set to 0, ignoring\n" );
-		Netchan_FlushIncoming( chan, FRAG_FILE_STREAM );
-		return FALSE;
-	}
 
 	if ( Q_strlen( filename ) <= 0 )
 	{
@@ -987,6 +985,13 @@ qboolean Netchan_CopyFileFragments( netchan_t* chan )
 	Q_strncpy( chan->incomingfilename, filename, sizeof( chan->incomingfilename ) - 1 );
 	chan->incomingfilename[sizeof( chan->incomingfilename ) - 1] = 0;
 
+	if ( !g_bIsDedicatedServer && !Host_IsServerActive() && !cl_allow_download.value )
+	{
+		Con_Printf( "File fragment received but cl_allow_download set to 0, ignoring\n" );
+		Netchan_FlushIncoming( chan, FRAG_FILE_STREAM );
+		return FALSE;
+	}
+
 	if ( filename[0] != '!' && FS_FileExists( filename ) )
 	{
 		Con_Printf( "Can't download %s, already exists\n", filename );
@@ -1002,6 +1007,14 @@ qboolean Netchan_CopyFileFragments( netchan_t* chan )
 		if ( p == chan->incomingbufs[FRAG_FILE_STREAM] )
 			nsize -= msg_readcount;
 		p = p->next;
+	}
+
+	// Old servers can truncate the first fragment before a tiny file's size field.
+	if ( !bCompressed && !msg_badread && static_cast<unsigned int>( nsize ) != uncompressedSize )
+	{
+		Con_Printf( "Download size mismatch for %s (%d bytes, expected %u)\n", filename, nsize, uncompressedSize );
+		Netchan_FlushIncoming( chan, FRAG_FILE_STREAM );
+		return FALSE;
 	}
 
 	buffer = (char*)Mem_ZeroMalloc( nsize + 1 );
@@ -1069,42 +1082,17 @@ qboolean Netchan_CopyFileFragments( netchan_t* chan )
 	}
 	else
 	{
-		strncpy( filedir, filename, sizeof( filedir ) );
-		COM_FixSlashes( filedir );
-#if defined( _WIN32 )
-		pszFileName = strrchr( filedir, '\\' );
-#else
-		pszFileName = strrchr( filedir, '/' );
-#endif
-		if ( pszFileName )
+		const bool saved = FS_SaveDownload( filename, buffer, filesize );
+		Mem_Free( buffer );
+		if ( !saved )
 		{
-			*pszFileName = 0;
-			FS_CreateDirHierarchy( filedir, "GAMEDOWNLOAD" );
-		}
-
-		handle = FS_OpenPathID( filename, "wb", "GAMEDOWNLOAD" );
-		if ( !handle )
-		{
-			Con_Printf( "File open failed %s\n", filename );
-			Mem_Free( buffer );
+			Con_Printf( "Failed to save download %s\n", filename );
 			Netchan_DropCopiedFileFragments( chan );
 			return FALSE;
 		}
-
-		Sys_Printf( "COM_WriteFile: %s\n", filename );
-		FS_Write( buffer, filesize, 1, handle );
-		FS_Close( handle );
-
-		Mem_Free( buffer );
 	}
 
-	SZ_Clear( &net_message );
-	msg_readcount = 0;
-
-	chan->incomingbufs[FRAG_FILE_STREAM] = NULL;
-	// Reset flag
-	chan->incomingready[FRAG_FILE_STREAM] = FALSE;
-
+	Netchan_DropCopiedFileFragments( chan );
 	return TRUE;
 }
 

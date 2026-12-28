@@ -181,6 +181,7 @@ foreach(name IN ITEMS
 		teamplay_userinfo
 		tfc_text_window
 		transparent_entity
+		udp_download
 		utl_containers
 		valve_node_graph
 		valve_node_routing
