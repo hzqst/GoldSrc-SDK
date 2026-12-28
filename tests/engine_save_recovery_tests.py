@@ -347,6 +347,16 @@ static int Cmd_Argc() { return (int)g_cmdArgs.size(); }
 static const char* Cmd_Argv(int i) { return (i >= 0 && i < (int)g_cmdArgs.size()) ? g_cmdArgs[i].c_str() : ""; }
 static void SCR_BeginLoadingPlaque(qboolean) { ++g_loadingPlaqueBegins; }
 static void SCR_EndLoadingPlaque() { ++g_loadingPlaqueEnds; }
+static int g_progressStops;
+static std::string g_failedMap;
+static void COM_ExplainDisconnection(qboolean, const char* format, const char* map) {
+    assert(std::strstr(format, "%s"));
+    g_failedMap = map;
+}
+static void StopLoadingProgressBar() {
+    assert(1 == g_loadingPlaqueEnds && !g_failedMap.empty());
+    ++g_progressStops;
+}
 static void S_StopAllSounds(qboolean) {}
 static void Host_ShutdownServer(qboolean) { ++g_shutdownServerCalls; }
 static void Host_ClearMemory(qboolean quiet) {
@@ -471,6 +481,8 @@ static void ResetMocks() {
     g_failReplace = false;
     g_loadingPlaqueBegins = 0;
     g_loadingPlaqueEnds = 0;
+    g_progressStops = 0;
+    g_failedMap.clear();
     g_shutdownServerCalls = 0;
     g_clearMemoryCalls = 0;
     g_clearSaveDirCalls = 0;
@@ -678,17 +690,21 @@ int main() {
         assert(expected == g_cbufCommands);
     }
 
-    // 7. Host_Map in loadGame mode returns false and ends loading plaque when SV_ActivateServer leaves !sv.active
-    {
-        ResetMocks();
-        g_spawnServerResult = true;
-        g_loadGamestateResult = true;
-        g_activateLeavesActive = false;
-        char mapstr[] = "map c1a0\n";
-        char mapname[] = "c1a0";
-        assert(!Host_Map(FALSE, mapstr, mapname, TRUE));
-        assert(g_loadingPlaqueEnds == 1);
-        assert(g_execCommands.empty());
+    // 7. Refused world, failed save restoration and both activation paths.
+    for (bool loadGame : {false, true}) {
+        for (int stage = 0; stage < 3; ++stage) {
+            if (!loadGame && stage == 1) continue;
+            ResetMocks();
+            g_spawnServerResult = stage != 0;
+            g_loadGamestateResult = stage != 1;
+            g_activateLeavesActive = stage != 2;
+            char mapstr[] = "map c1a0\n";
+            char mapname[] = "c1a0";
+            assert(!Host_Map(FALSE, mapstr, mapname, loadGame));
+            assert(1 == g_loadingPlaqueEnds && 1 == g_progressStops);
+            assert("c1a0" == g_failedMap);
+            assert(g_execCommands.empty());
+        }
     }
 
     // 8. Refused worlds stop all four commands, clean up once and permit a later map.
@@ -729,6 +745,7 @@ int main() {
                 char validMap[] = "valid_map";
                 assert(Host_Map(FALSE, mapCommand, validMap, FALSE));
                 assert(sv.active);
+                assert(0 == g_progressStops);
                 assert(1 == g_loadEntitiesCalls);
                 assert(1 == g_activateServerCalls);
                 assert(1 == g_clearMemoryCalls);
@@ -789,6 +806,7 @@ def main():
         extract_function(source, 'static void Host_EndFailedLevelChange('),
         extract_function(source, 'bool FileCopy('),
         extract_function(source, 'void EntityPatchRead('),
+        extract_function(source, 'static void Host_EndFailedMapLoad('),
         extract_function(source, 'static bool Host_Map('),
         extract_function(source, 'bool EntityPatchWrite('),
         extract_function(source, 'bool LoadAdjacentEntities('),
