@@ -583,6 +583,22 @@ void CL_PrecacheBSPModels( const char* mapName )
 	}
 }
 
+// A listen server can keep the map loaded across reconnects. Detach its surface
+// lists before R_NewMap reuses the decal pool, or a decal can link to itself.
+static void CL_ClearSurfaceDecals()
+{
+	for ( int i = 1; i < cl.model_precache_count; ++i )
+	{
+		model_t* model = cl.model_precache[i];
+		// Inline models share the world's surfaces.
+		if ( !model || model->needload != NL_PRESENT || model->type != mod_brush || model->name[0] == '*' )
+			continue;
+
+		for ( int j = 0; j < model->numsurfaces; ++j )
+			model->surfaces[j].pdecals = NULL;
+	}
+}
+
 /*
 ==================
 CL_RegisterResources
@@ -629,6 +645,7 @@ void CL_RegisterResources( sizebuf_t* msg )
 
 	Con_DPrintf( "Setting up renderer...\n" );
 
+	CL_ClearSurfaceDecals();
 	R_NewMap();
 
 	Hunk_Check(); // make sure nothing is hurt

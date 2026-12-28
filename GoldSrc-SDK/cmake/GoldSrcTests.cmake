@@ -72,6 +72,7 @@ foreach(name IN ITEMS
 		cstrike_select_next_item
 		cxx_toolchain
 		czeror_material_file
+		decal_reconnect
 		dedicated_mod_list
 		delta_description_lookup
 		demo_edit_commands
