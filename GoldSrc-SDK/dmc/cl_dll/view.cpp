@@ -9,6 +9,7 @@
 
 #include <string.h>
 #include "hud.h"
+#include "spectator_overview.h"
 #include "cl_util.h"
 #include "cvardef.h"
 #include "usercmd.h"
@@ -1129,7 +1130,7 @@ void V_GetMapFreePosition( float * cl_angles, float * origin, float * angles )
 
 	VectorNormalize(forward);
 
-	VectorMA(zScaledTarget, -( 4096.0f / gHUD.m_Spectator.m_mapZoom ), forward , origin);
+	VectorMA(zScaledTarget, -SpectatorOverview::CameraDistance( gHUD.m_Spectator.m_mapZoom ), forward , origin);
 }
 
 void V_GetMapChasePosition(int target, float * cl_angles, float * origin, float * angles)
