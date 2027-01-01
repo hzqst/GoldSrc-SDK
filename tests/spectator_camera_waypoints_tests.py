@@ -65,6 +65,8 @@ struct CInterpolation
 
 static struct { float m_flTime; } gHUD = { 0.0f };
 
+static void IgnoreConsoleOutput(const char *, ...) {}
+
 static struct
 {
     cl_entity_t *(*GetEntityByIndex)(int);
@@ -73,7 +75,7 @@ static struct
 } gEngfuncs = {
     [](int) -> cl_entity_t * { return NULL; },
     []() { return 32; },
-    [](const char *, ...) {},
+    IgnoreConsoleOutput,
 };
 
 static void VectorAngles(const vec3_t &, vec3_t &) {}
