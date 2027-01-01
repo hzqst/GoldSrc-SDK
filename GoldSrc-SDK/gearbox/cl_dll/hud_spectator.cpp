@@ -6,6 +6,7 @@
 //=============================================================================
 
 #include "hud.h"
+#include "spectator_overview.h"
 #include <memory>
 #include "cl_util.h"
 #include "cl_entity.h"
@@ -310,7 +311,7 @@ void CHudSpectator::GetMapPosition(float* position)
 	vec3_t forward;
 	gEngfuncs.pfnAngleVectors(m_mapAngles, forward, NULL, NULL);
 	VectorNormalize(forward);
-	VectorScale(forward, -(4096.0f / m_mapZoom), forward);
+	VectorScale(forward, -SpectatorOverview::CameraDistance(m_mapZoom), forward);
 	position[0] = m_mapOrigin[0] + forward[0];
 	position[1] = m_mapOrigin[1] + forward[1];
 	position[2] = (90.0f - m_mapAngles[0]) / 90.0f * m_mapOrigin[2] + forward[2];
@@ -345,7 +346,11 @@ bool CHudSpectator::ParseOverviewFile( )
 	m_OverviewData.origin[0] = 0.0f;
 	m_OverviewData.origin[1] = 0.0f;
 	m_OverviewData.origin[2] = 0.0f;
-	m_OverviewData.zoom	= 1.0f;
+
+	// Reset the active camera even when the new map has no overview file.
+	m_OverviewData.zoom = SpectatorOverview::DefaultZoom;
+	m_mapZoom = m_OverviewData.zoom;
+	m_mapOrigin = m_OverviewData.origin;
 	m_OverviewData.layers = 0;
 	m_OverviewData.layersHeights[0] = 0.0f;
 	strcpy(levelname, gEngfuncs.pfnGetLevelName() + 5);
@@ -362,6 +367,10 @@ bool CHudSpectator::ParseOverviewFile( )
 	}
 	auto releaseFile = []( void* buffer ) { gEngfuncs.COM_FreeFile( buffer ); };
 	std::unique_ptr<void, decltype( releaseFile )> fileCleanup( fileBuffer, releaseFile );
+
+	// Keep the defaults if parsing stops partway through a file.
+	float zoom = m_OverviewData.zoom;
+	auto origin = m_OverviewData.origin;
 	char* cursor = fileBuffer;
 
 	
@@ -390,16 +399,16 @@ bool CHudSpectator::ParseOverviewFile( )
 				if ( !stricmp( token, "zoom" ) )
 				{
 					cursor = gEngfuncs.COM_ParseFile(cursor,token);
-					m_OverviewData.zoom = atof( token );
+					zoom = SpectatorOverview::ParseZoom( token );
 				} 
 				else if ( !stricmp( token, "origin" ) )
 				{
 					cursor = gEngfuncs.COM_ParseFile(cursor, token);
-					m_OverviewData.origin[0] = atof( token );
+					origin[0] = SpectatorOverview::ParseCoordinate( token );
 					cursor = gEngfuncs.COM_ParseFile(cursor,token);
-					m_OverviewData.origin[1] = atof( token );
+					origin[1] = SpectatorOverview::ParseCoordinate( token );
 					cursor = gEngfuncs.COM_ParseFile(cursor, token);
-					m_OverviewData.origin[2] = atof( token );
+					origin[2] = SpectatorOverview::ParseCoordinate( token );
 				}
 				else if ( !stricmp( token, "rotated" ) )
 				{
@@ -479,8 +488,10 @@ bool CHudSpectator::ParseOverviewFile( )
 	}
 
 
-	m_mapZoom = m_OverviewData.zoom;
-	m_mapOrigin = m_OverviewData.origin;
+	m_OverviewData.zoom = zoom;
+	m_OverviewData.origin = origin;
+	m_mapZoom = zoom;
+	m_mapOrigin = origin;
 
 	return true;
 

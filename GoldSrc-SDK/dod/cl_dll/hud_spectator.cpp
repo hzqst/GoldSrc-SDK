@@ -6,6 +6,7 @@
 //=============================================================================
 
 #include "hud.h"
+#include "spectator_overview.h"
 #include <memory>
 #include "cl_util.h"
 #include "dod_shared.h"
@@ -793,7 +794,11 @@ bool CHudSpectator::ParseOverviewFile()
 	m_OverviewData.insetWindowY = 4;
 	m_OverviewData.insetWindowHeight = 180;
 	m_OverviewData.insetWindowWidth = 240;
-	m_OverviewData.zoom = 1;
+
+	// Reset the active camera even when the new map has no overview file.
+	m_OverviewData.zoom = SpectatorOverview::DefaultZoom;
+	m_mapZoom = m_OverviewData.zoom;
+	m_mapOrigin = m_OverviewData.origin;
 	strcpy( m_OverviewData.map, gEngfuncs.pfnGetLevelName() );
 	if ( !m_OverviewData.map[0] )
 		return false;
@@ -810,6 +815,10 @@ bool CHudSpectator::ParseOverviewFile()
 	}
 	auto releaseFile = []( void* buffer ) { gEngfuncs.COM_FreeFile( buffer ); };
 	std::unique_ptr<void, decltype( releaseFile )> fileCleanup( fileBuffer, releaseFile );
+
+	// Keep the defaults if parsing stops partway through a file.
+	float zoom = m_OverviewData.zoom;
+	auto origin = m_OverviewData.origin;
 	char* cursor = fileBuffer;
 
 	char token[1024];
@@ -835,14 +844,14 @@ bool CHudSpectator::ParseOverviewFile()
 				if ( !stricmp( token, "zoom" ) )
 				{
 					cursor = gEngfuncs.COM_ParseFile( cursor, token );
-					m_OverviewData.zoom = (float)atof( token );
+					zoom = SpectatorOverview::ParseZoom( token );
 				}
 				else if ( !stricmp( token, "origin" ) )
 				{
 					for ( int component = 0; component < 3; component++ )
 					{
 						cursor = gEngfuncs.COM_ParseFile( cursor, token );
-						m_OverviewData.origin[component] = (float)atof( token );
+						origin[component] = SpectatorOverview::ParseCoordinate( token );
 					}
 				}
 				else if ( !stricmp( token, "rotated" ) )
@@ -907,8 +916,10 @@ bool CHudSpectator::ParseOverviewFile()
 			m_OverviewData.layers++;
 		}
 	}
-	m_mapZoom = m_OverviewData.zoom;
-	m_mapOrigin = m_OverviewData.origin;
+	m_OverviewData.zoom = zoom;
+	m_OverviewData.origin = origin;
+	m_mapZoom = zoom;
+	m_mapOrigin = origin;
 	return true;
 }
 

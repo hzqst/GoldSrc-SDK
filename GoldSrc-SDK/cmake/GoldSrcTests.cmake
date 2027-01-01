@@ -170,6 +170,7 @@ foreach(name IN ITEMS
 		spectator_camera_waypoints
 		spectator_chat_position
 		spectator_command_menu
+		spectator_overview
 		spr_load_name
 		static_analysis
 		steam_restart
