@@ -33,6 +33,16 @@ else()
 endif()
 add_test(NAME bot_walkable_trace COMMAND bot_walkable_trace_tests)
 
+add_executable(hostage_localnav_tests "${GOLDSRC_TESTS_DIR}/hostage_localnav_tests.cpp")
+target_include_directories(hostage_localnav_tests PRIVATE "${GOLDSRC_ROOT}")
+target_compile_features(hostage_localnav_tests PRIVATE cxx_std_17)
+if(MSVC)
+	target_compile_options(hostage_localnav_tests PRIVATE /UNDEBUG)
+else()
+	target_compile_options(hostage_localnav_tests PRIVATE -UNDEBUG)
+endif()
+add_test(NAME hostage_localnav COMMAND hostage_localnav_tests)
+
 add_executable(vgui2_keyvalues_symbols_tests
 	"${GOLDSRC_TESTS_DIR}/vgui2_keyvalues_symbols_tests.cpp"
 	"${GOLDSRC_ROOT}/vgui2/src/VGuiKeyValues.cpp"
