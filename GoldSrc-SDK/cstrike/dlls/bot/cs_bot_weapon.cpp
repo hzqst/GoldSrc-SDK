@@ -305,15 +305,16 @@ bool CCSBot::FindGrenadeTossPathTarget( Vector *target )
 	}
 	if ( index == m_pathIndex )
 		return false;
-	Vector start = m_path[index - 1].position;
-	Vector direction = m_path[index].position - start;
-	float length = direction.Length();
-	if ( length > 0.0f )
+	const Vector lastVisible = m_path[index - 1].position + Vector( 0.0f, 0.0f, HalfHumanHeight );
+	Vector start = lastVisible;
+	// with the whole path in sight there is no next node, and the target is the end of the path
+	if ( index < m_pathLength )
 	{
-		direction = direction / length;
+		Vector direction = m_path[index].position - m_path[index - 1].position;
+		float length = direction.NormalizeInPlace();
 		for ( float distance = 0.0f; ; distance += 25.0f )
 		{
-			Vector position = m_path[index - 1].position + direction * distance + Vector( 0.0f, 0.0f, HalfHumanHeight );
+			Vector position = lastVisible + direction * distance;
 			if ( !FVisible( position ) )
 				break;
 			start = position;

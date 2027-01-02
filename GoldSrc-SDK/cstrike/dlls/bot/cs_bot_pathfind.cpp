@@ -265,6 +265,11 @@ int CCSBot::FindClosestPointOnPath( const Vector* position, int start, int end, 
 {
 	if ( m_pathLength == 0 || closest == NULL )
 		return 0;
+	// segment i runs from node i - 1 to node i
+	start = std::max( start, 1 );
+	end = std::min( end, m_pathLength - 1 );
+	if ( start > end )
+		return 0;
 	float bestDistance = 10000000000.0f;
 	for ( int i = start; i <= end; ++i )
 	{
