@@ -2267,7 +2267,7 @@ float CNavArea::GetDistanceSquaredToPoint( const Vector *pos ) const
 		else
 		{
 			// position is east of area
-			float d = pos->z - extent->hi.x;
+			float d = pos->x - extent->hi.x;
 			return d * d;
 		}
 	}

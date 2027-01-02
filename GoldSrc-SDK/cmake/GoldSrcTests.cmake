@@ -50,6 +50,7 @@ add_test(NAME vgui2_keyvalues_symbols COMMAND vgui2_keyvalues_symbols_tests)
 foreach(name IN ITEMS
 		baseui_shutdown
 		bot_isintersecting2d
+		bot_path
 		bsp_pas
 		cl_physent_player
 		cl_prediction_error
