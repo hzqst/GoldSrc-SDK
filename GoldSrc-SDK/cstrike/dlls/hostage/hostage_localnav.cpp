@@ -452,7 +452,7 @@ int CLocalNav::PathTraversable( Vector &source, Vector &destination, int noMonst
 	Vector direction = (destination - source).Normalize();
 	direction.z = 0;
 	Vector start = source;
-	Vector end;
+	Vector end = destination; // kept when the loop does not run
 	int traversable = 0;
 	float distance = (destination - source).Length2D();
 	while ( distance > 1 )
